@@ -32,7 +32,7 @@ function initSqliteSchema(sqliteDb) {
       full_name TEXT NOT NULL,
       email TEXT NOT NULL UNIQUE,
       password_hash TEXT NOT NULL,
-      role TEXT NOT NULL CHECK (role IN ('SAO_Admin', 'Event_Staff')),
+      role TEXT NOT NULL CHECK (role IN ('SAO_Admin', 'IT_Department')),
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
@@ -78,7 +78,20 @@ function initSqliteSchema(sqliteDb) {
       student_id TEXT NOT NULL REFERENCES students(student_id) ON DELETE CASCADE,
       rfid_uid TEXT NOT NULL,
       time_in TEXT NOT NULL DEFAULT (datetime('now')),
+      time_out TEXT DEFAULT NULL,
       verified_by INTEGER NOT NULL REFERENCES users(user_id),
+      UNIQUE (event_id, student_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS excused_absences (
+      excuse_id INTEGER PRIMARY KEY AUTOINCREMENT,
+      event_id INTEGER NOT NULL REFERENCES events(event_id) ON DELETE CASCADE,
+      student_id TEXT NOT NULL REFERENCES students(student_id) ON DELETE CASCADE,
+      status TEXT NOT NULL DEFAULT 'Excused',
+      reason TEXT NOT NULL,
+      approved_by INTEGER NOT NULL REFERENCES users(user_id),
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
       UNIQUE (event_id, student_id)
     );
 
@@ -97,6 +110,54 @@ function initSqliteSchema(sqliteDb) {
   }
   if (!eventCols.includes('description')) {
     sqliteDb.exec('ALTER TABLE events ADD COLUMN description TEXT');
+  }
+
+  const logCols = sqliteDb
+    .prepare('PRAGMA table_info(attendance_logs)')
+    .all()
+    .map((c) => c.name);
+  if (!logCols.includes('time_out')) {
+    sqliteDb.exec('ALTER TABLE attendance_logs ADD COLUMN time_out TEXT DEFAULT NULL');
+  }
+
+  // Non-destructive migration: replace legacy Event_Staff role with IT_Department
+  const usersTableMeta = sqliteDb
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'")
+    .get();
+  if (usersTableMeta && usersTableMeta.sql.includes("'Event_Staff'")) {
+    sqliteDb.exec(`
+      PRAGMA foreign_keys = OFF;
+      CREATE TABLE users_new (
+        user_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        full_name TEXT NOT NULL,
+        email TEXT NOT NULL UNIQUE,
+        password_hash TEXT NOT NULL,
+        role TEXT NOT NULL CHECK (role IN ('SAO_Admin', 'IT_Department')),
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      INSERT INTO users_new (user_id, full_name, email, password_hash, role, created_at)
+      SELECT
+        user_id,
+        full_name,
+        email,
+        password_hash,
+        CASE WHEN role = 'Event_Staff' THEN 'IT_Department' ELSE role END,
+        created_at
+      FROM users;
+      DROP TABLE users;
+      ALTER TABLE users_new RENAME TO users;
+      PRAGMA foreign_keys = ON;
+    `);
+    const itSeed = SEED_USERS.find((u) => u.role === 'IT_Department');
+    if (itSeed) {
+      sqliteDb
+        .prepare(
+          `UPDATE users
+           SET full_name = ?, email = ?, password_hash = ?, role = ?
+           WHERE email = 'event.staff@sscrm.edu.ph'`
+        )
+        .run(itSeed.full_name, itSeed.email, itSeed.password_hash, itSeed.role);
+    }
   }
 }
 

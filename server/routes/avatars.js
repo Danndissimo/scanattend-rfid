@@ -1,4 +1,11 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Router } from 'express';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const AVATARS_DIR = path.resolve(__dirname, '../../public/avatars');
+const PHOTO_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp'];
 
 const COURSE_PALETTES = {
   BSIT: { bg: '#7A0019', accent: '#D4AF37' },
@@ -31,6 +38,17 @@ export function createAvatarsRouter(studentAdapter) {
 
   router.get('/:studentId', async (req, res) => {
     const studentId = decodeURIComponent(req.params.studentId);
+    const safeId = studentId.replace(/[^a-zA-Z0-9_-]/g, '');
+    if (safeId) {
+      for (const ext of PHOTO_EXTENSIONS) {
+        const photoPath = path.join(AVATARS_DIR, `${safeId}${ext}`);
+        if (fs.existsSync(photoPath)) {
+          res.setHeader('Cache-Control', 'no-cache');
+          return res.sendFile(photoPath);
+        }
+      }
+    }
+
     const student = await studentAdapter.findByStudentId(studentId);
 
     const initials = getInitials(student?.full_name || studentId);
@@ -53,7 +71,7 @@ export function createAvatarsRouter(studentAdapter) {
 </svg>`;
 
     res.setHeader('Content-Type', 'image/svg+xml');
-    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.setHeader('Cache-Control', 'no-cache');
     return res.send(svg);
   });
 

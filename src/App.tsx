@@ -12,7 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { api } from './api';
-import type { AdapterInfo, EventRecord, User } from './types';
+import type { AdapterInfo, EventRecord, User, UserRole } from './types';
 import { BrandCrest } from './components/BrandCrest';
 import { LoginView } from './components/LoginView';
 import { KioskTerminalView } from './components/KioskTerminalView';
@@ -27,6 +27,15 @@ type TabKey = 'kiosk' | 'analytics' | 'events' | 'students';
 function isStudentCheckinPath(pathname: string): boolean {
   const clean = pathname.replace(/\/+$/, '').toLowerCase();
   return clean === '/checkin' || clean === '/student-checkin';
+}
+
+function isStudentCheckoutPath(pathname: string): boolean {
+  const clean = pathname.replace(/\/+$/, '').toLowerCase();
+  return clean === '/checkout' || clean === '/student-checkout';
+}
+
+function isPublicStationPath(pathname: string): boolean {
+  return isStudentCheckinPath(pathname) || isStudentCheckoutPath(pathname);
 }
 
 function getUserInitials(name: string): string {
@@ -88,8 +97,8 @@ export function App() {
       .then((res) => {
         setUser(res.user);
         setSystemInfo(res.system);
-        setActiveTab(res.user.role === 'SAO_Admin' ? 'events' : 'kiosk');
-        return res.user.role === 'Student' ? undefined : loadEvents();
+        setActiveTab(res.user.role === 'IT_Department' ? 'students' : 'events');
+        return res.user.role === 'SAO_Admin' ? loadEvents() : undefined;
       })
       .catch(() => {
         setUser(null);
@@ -98,7 +107,7 @@ export function App() {
   }, [loadEvents]);
 
   useEffect(() => {
-    if (!user || user.role === 'Student' || isStudentCheckinPath(pathname)) return;
+    if (!user || user.role !== 'SAO_Admin' || isPublicStationPath(pathname)) return;
     const poll = setInterval(loadEvents, 8000);
     return () => clearInterval(poll);
   }, [user, pathname, loadEvents]);
@@ -110,9 +119,25 @@ export function App() {
     setEvents([]);
   }
 
-  // Separate Standalone Student RFID Check-In Station (/checkin)
+  // Separate Standalone Student RFID Check-In / Check-Out Stations (/checkin, /checkout)
   if (isStudentCheckinPath(pathname)) {
-    return <StudentCheckinPage onNavigateSao={() => navigateTo('/sao')} />;
+    return (
+      <StudentCheckinPage
+        mode="checkin"
+        onSwitchMode={(nextMode) => navigateTo(nextMode === 'checkout' ? '/checkout' : '/checkin')}
+        onNavigateSao={() => navigateTo('/sao')}
+      />
+    );
+  }
+
+  if (isStudentCheckoutPath(pathname)) {
+    return (
+      <StudentCheckinPage
+        mode="checkout"
+        onSwitchMode={(nextMode) => navigateTo(nextMode === 'checkout' ? '/checkout' : '/checkin')}
+        onNavigateSao={() => navigateTo('/sao')}
+      />
+    );
   }
 
   if (!authChecked) {
@@ -130,10 +155,10 @@ export function App() {
         onSuccess={(loggedInUser, system) => {
           setUser(loggedInUser);
           setSystemInfo(system);
-          setActiveTab(loggedInUser.role === 'SAO_Admin' ? 'events' : 'kiosk');
+          setActiveTab(loggedInUser.role === 'IT_Department' ? 'students' : 'events');
           if (loggedInUser.role === 'Student') {
             navigateTo('/student');
-          } else {
+          } else if (loggedInUser.role === 'SAO_Admin') {
             loadEvents();
           }
         }}
@@ -145,39 +170,46 @@ export function App() {
     return <StudentAttendanceView user={user} onLogout={handleLogout} />;
   }
 
-  const isAdmin = user.role === 'SAO_Admin';
+  const isSaoAdmin = user.role === 'SAO_Admin';
+  const isItDept = user.role === 'IT_Department';
 
   const allNavItems: Array<{
     id: TabKey;
     label: string;
     shortLabel: string;
     icon: typeof Inbox;
-    adminOnly?: boolean;
+    allowedRoles: UserRole[];
   }> = [
     {
       id: 'events',
       label: 'SAO Events Dashboard',
       shortLabel: 'Events',
       icon: CalendarDays,
-      adminOnly: true,
+      allowedRoles: ['SAO_Admin'],
     },
-    { id: 'kiosk', label: 'Staff RFID Kiosk', shortLabel: 'Kiosk', icon: Inbox },
+    {
+      id: 'kiosk',
+      label: 'Live RFID Kiosk',
+      shortLabel: 'Kiosk',
+      icon: Inbox,
+      allowedRoles: ['SAO_Admin'],
+    },
     {
       id: 'analytics',
       label: 'SAO Analytics & Reports',
       shortLabel: 'Reports',
       icon: BarChart3,
-      adminOnly: true,
+      allowedRoles: ['SAO_Admin'],
     },
     {
       id: 'students',
-      label: 'Student Directory',
+      label: 'Student & RFID Directory',
       shortLabel: 'People',
       icon: Users,
-      adminOnly: true,
+      allowedRoles: ['IT_Department'],
     },
   ];
-  const navItems = allNavItems.filter((item) => !item.adminOnly || isAdmin);
+  const navItems = allNavItems.filter((item) => item.allowedRoles.includes(user.role));
 
   return (
     <div className="min-h-screen flex flex-col bg-[#FBF7EE] text-[#2B1D1E]">
@@ -243,14 +275,14 @@ export function App() {
               value={globalSearch}
               onChange={(e) => setGlobalSearch(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && globalSearch.trim() && isAdmin) {
+                if (e.key === 'Enter' && globalSearch.trim() && isItDept) {
                   setActiveTab('students');
                 }
               }}
               placeholder={
-                isAdmin
-                  ? 'Search students, RFID UIDs, or events (Press Enter for People)...'
-                  : 'Search checked-in attendees...'
+                isItDept
+                  ? 'Search students or RFID UIDs (Press Enter for People)...'
+                  : 'Search events or checked-in attendees...'
               }
               className="w-full h-8 rounded-[4px] bg-[#FEF5C7] focus:bg-[#FFFDF8] pl-9 pr-8 text-xs font-medium text-[#2B1D1E] placeholder:text-[#6E0D25]/75 focus:outline-none focus:ring-1 focus:ring-[#F2D06B] transition"
             />
@@ -272,11 +304,22 @@ export function App() {
             type="button"
             onClick={() => navigateTo('/checkin')}
             className="inline-flex items-center gap-1.5 rounded-[4px] bg-[#FEF5C7] hover:bg-[#FDE68A] px-2.5 py-1 text-[11px] font-bold text-[#6E0D25] transition cursor-pointer"
-            title="Switch to the Student RFID Check-In Station (/checkin)"
+            title="Switch to the RFID Check-In Station (/checkin)"
           >
             <ExternalLink className="h-3.5 w-3.5" />
-            <span className="hidden xs:inline">Student Check-In</span>
+            <span className="hidden xs:inline">Check-In Station</span>
             <span className="xs:hidden">/checkin</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigateTo('/checkout')}
+            className="inline-flex items-center gap-1.5 rounded-[4px] bg-white/15 hover:bg-white/25 px-2.5 py-1 text-[11px] font-bold text-[#FEF5C7] transition cursor-pointer"
+            title="Switch to the RFID Check-Out Station (/checkout)"
+          >
+            <ExternalLink className="h-3.5 w-3.5" />
+            <span className="hidden xs:inline">Check-Out Station</span>
+            <span className="xs:hidden">/checkout</span>
           </button>
 
           {systemInfo && (
@@ -316,7 +359,7 @@ export function App() {
                     <p className="text-xs font-bold text-[#2B1D1E] truncate">{user.full_name}</p>
                     <p className="text-[11px] text-[#6B5B5E] truncate">{user.email}</p>
                     <span className="mt-1 inline-block rounded-[2px] bg-[#FEF5C7] px-1.5 py-0.5 text-[10px] font-semibold text-[#6E0D25]">
-                      {user.role === 'SAO_Admin' ? 'SAO Administrator' : 'Event Staff'}
+                      {isSaoAdmin ? 'SAO Director' : 'IT Department'}
                     </span>
                   </div>
                 </div>
@@ -366,7 +409,7 @@ export function App() {
 
         {/* Active Module Workspace */}
         <main className="flex-1 min-w-0 flex flex-col sscr-campus-bg">
-          {activeTab === 'kiosk' && (
+          {activeTab === 'kiosk' && isSaoAdmin && (
             <KioskTerminalView
               events={events}
               selectedEventId={kioskEventId}
@@ -376,7 +419,7 @@ export function App() {
             />
           )}
 
-          {activeTab === 'analytics' && isAdmin && (
+          {activeTab === 'analytics' && isSaoAdmin && (
             <SaoAnalyticsView
               events={events}
               initialEventId={analyticsEventId}
@@ -385,7 +428,7 @@ export function App() {
             />
           )}
 
-          {activeTab === 'events' && isAdmin && (
+          {activeTab === 'events' && isSaoAdmin && (
             <EventsManagerView
               events={events}
               onRefresh={loadEvents}
@@ -402,7 +445,7 @@ export function App() {
             />
           )}
 
-          {activeTab === 'students' && isAdmin && (
+          {activeTab === 'students' && isItDept && (
             <StudentsDirectoryView globalSearch={globalSearch} />
           )}
         </main>

@@ -20,12 +20,19 @@ import { formatTimeDisplay } from '../utils/exports';
 import { BrandCrest } from './BrandCrest';
 
 interface StudentCheckinPageProps {
+  mode?: 'checkin' | 'checkout';
+  onSwitchMode?: (mode: 'checkin' | 'checkout') => void;
   onNavigateSao: () => void;
 }
 
 const POPUP_DURATION_MS = 5500;
 
-export function StudentCheckinPage({ onNavigateSao }: StudentCheckinPageProps) {
+export function StudentCheckinPage({
+  mode = 'checkin',
+  onSwitchMode,
+  onNavigateSao,
+}: StudentCheckinPageProps) {
+  const isCheckout = mode === 'checkout';
   const [events, setEvents] = useState<EventRecord[]>([]);
   const [selectedEventId, setSelectedEventId] = useState<number | null>(null);
   const [loadingEvents, setLoadingEvents] = useState(true);
@@ -120,7 +127,9 @@ export function StudentCheckinPage({ onNavigateSao }: StudentCheckinPageProps) {
       setSubmitting(true);
       setRfidInput('');
       try {
-        const res = await api.publicStudentCheckin(activeEvent.event_id, uid);
+        const res = isCheckout
+          ? await api.publicStudentCheckout(activeEvent.event_id, uid)
+          : await api.publicStudentCheckin(activeEvent.event_id, uid);
         setPopupResult(res);
         await loadOngoingEvents();
       } catch {
@@ -133,7 +142,7 @@ export function StudentCheckinPage({ onNavigateSao }: StudentCheckinPageProps) {
         setSubmitting(false);
       }
     },
-    [activeEvent, submitting, loadOngoingEvents]
+    [activeEvent, submitting, isCheckout, loadOngoingEvents]
   );
 
   function handleFormSubmit(e: FormEvent) {
@@ -152,7 +161,7 @@ export function StudentCheckinPage({ onNavigateSao }: StudentCheckinPageProps) {
               ScanAttend
             </span>
             <span className="rounded-[3px] bg-white/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#FEF5C7]">
-              Student RFID Check-In Station
+              {isCheckout ? 'RFID Check-Out Station' : 'RFID Check-In Station'}
             </span>
           </div>
         </div>
@@ -162,6 +171,18 @@ export function StudentCheckinPage({ onNavigateSao }: StudentCheckinPageProps) {
             <Clock className="h-3.5 w-3.5" />
             {nowTime}
           </span>
+          {onSwitchMode && (
+            <button
+              type="button"
+              onClick={() => {
+                setPopupResult(null);
+                onSwitchMode(isCheckout ? 'checkin' : 'checkout');
+              }}
+              className="inline-flex items-center gap-1.5 rounded-[4px] bg-white/15 hover:bg-white/25 px-3 py-1.5 text-xs font-semibold text-[#FEF5C7] transition cursor-pointer"
+            >
+              {isCheckout ? 'Switch to Check-In' : 'Switch to Check-Out'}
+            </button>
+          )}
           <button
             type="button"
             onClick={onNavigateSao}
@@ -185,11 +206,12 @@ export function StudentCheckinPage({ onNavigateSao }: StudentCheckinPageProps) {
               San Sebastian College–Recoletos Manila • Student Affairs Office
             </p>
             <h1 className="font-heading text-2xl sm:text-3xl font-bold text-[#2B1D1E]">
-              Student Event Attendance Check-In
+              {isCheckout ? 'Event Attendance Check-Out' : 'Event Attendance Check-In'}
             </h1>
             <p className="text-xs sm:text-sm text-[#6B5B5E]">
-              Tap your RFID Student ID card or enter your RFID UID below to log your attendance
-              directly to the central database.
+              {isCheckout
+                ? 'Tap your RFID ID card below to log your departure time in the central database.'
+                : 'Tap your RFID ID card below to log your attendance directly to the central database.'}
             </p>
           </div>
 
@@ -204,7 +226,9 @@ export function StudentCheckinPage({ onNavigateSao }: StudentCheckinPageProps) {
                 <Calendar className="h-6 w-6" />
               </div>
               <h2 className="font-heading text-base font-bold text-[#2B1D1E]">
-                No Ongoing Event Open for Check-In
+                {isCheckout
+                  ? 'No Ongoing Event Open for Check-Out'
+                  : 'No Ongoing Event Open for Check-In'}
               </h2>
               <p className="text-xs text-[#6B5B5E] max-w-md mx-auto">
                 The Student Affairs Office has not started an event yet. Ask an SAO Administrator to
@@ -334,7 +358,7 @@ export function StudentCheckinPage({ onNavigateSao }: StudentCheckinPageProps) {
                     disabled={submitting || !rfidInput.trim()}
                     className="rounded-[4px] bg-[#6E0D25] hover:bg-[#53081B] disabled:opacity-50 px-6 py-3 text-sm font-semibold text-white transition cursor-pointer"
                   >
-                    {submitting ? 'Logging...' : 'Check In'}
+                    {submitting ? 'Logging...' : isCheckout ? 'Check Out' : 'Check In'}
                   </button>
                 </form>
 
@@ -418,9 +442,13 @@ export function StudentCheckinPage({ onNavigateSao }: StudentCheckinPageProps) {
                   <p className="text-[11px] font-bold uppercase tracking-wider">
                     {popupResult.outcome === 'SUCCESS'
                       ? 'Attendance Recorded in Central Database'
-                      : popupResult.outcome === 'DUPLICATE'
-                        ? 'Already Checked In'
-                        : 'RFID Verification Alert'}
+                      : popupResult.outcome === 'CHECKOUT_SUCCESS'
+                        ? 'Check-Out Recorded in Central Database'
+                        : popupResult.outcome === 'DUPLICATE'
+                          ? 'Already Checked In'
+                          : popupResult.outcome === 'ALREADY_CHECKED_OUT'
+                            ? 'Already Checked Out'
+                            : 'RFID Verification Alert'}
                   </p>
                   <h3 className="font-heading text-base font-bold">{popupResult.message}</h3>
                 </div>
@@ -439,7 +467,7 @@ export function StudentCheckinPage({ onNavigateSao }: StudentCheckinPageProps) {
               </button>
             </div>
 
-            {/* Student Details Body */}
+            {/* Tap Details Body (Profile Photo, Name, ID Number, Year Level, and Real-Time Check-In/Out) */}
             <div className="p-6 space-y-5">
               {popupResult.student ? (
                 <>
@@ -447,44 +475,37 @@ export function StudentCheckinPage({ onNavigateSao }: StudentCheckinPageProps) {
                     <img
                       src={popupResult.student.profile_photo_url}
                       alt={popupResult.student.full_name}
-                      className="h-32 w-32 rounded-[6px] object-cover border border-[#E5DAC3] shadow-xs shrink-0"
+                      className="h-28 w-28 rounded-[6px] object-cover border border-[#E5DAC3] shadow-xs shrink-0"
                     />
-                    <div className="flex-1 text-center sm:text-left">
-                      <div className="flex flex-wrap items-center justify-center sm:justify-start gap-1.5">
-                        <span className="rounded-[3px] bg-[#6E0D25] px-2 py-0.5 text-xs font-bold text-white">
-                          {popupResult.student.course}
-                        </span>
-                        <span className="rounded-[3px] bg-[#FEF5C7] px-2 py-0.5 text-xs font-bold text-[#6E0D25]">
-                          Year {popupResult.student.year_level}
-                        </span>
-                        <span className="rounded-[3px] bg-[#F5ECD8] px-2 py-0.5 text-xs font-medium text-[#4A383B]">
-                          {popupResult.student.gender}
-                        </span>
+                    <div className="flex-1 w-full space-y-3 text-center sm:text-left">
+                      <div>
+                        <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6B5B5E]">
+                          Name
+                        </p>
+                        <h4 className="mt-0.5 font-heading text-2xl font-bold text-[#2B1D1E]">
+                          {popupResult.student.full_name}
+                        </h4>
                       </div>
 
-                      <h4 className="mt-2 font-heading text-xl font-bold text-[#2B1D1E]">
-                        {popupResult.student.full_name}
-                      </h4>
-
-                      <div className="mt-2.5 grid grid-cols-2 gap-2 text-xs">
-                        <div className="rounded-[4px] bg-[#FBF7EE] border border-[#E5DAC3] p-2">
-                          <span className="text-[#6B5B5E] block">Student Number</span>
-                          <span className="font-mono font-bold text-[#2B1D1E]">
+                      <div className="grid grid-cols-2 gap-3 text-xs text-left">
+                        <div className="rounded-[4px] bg-[#FBF7EE] border border-[#E5DAC3] p-3">
+                          <span className="text-[#6B5B5E] block">ID Number</span>
+                          <span className="font-mono text-sm font-bold text-[#2B1D1E]">
                             {popupResult.student.student_id}
                           </span>
                         </div>
-                        <div className="rounded-[4px] bg-[#FBF7EE] border border-[#E5DAC3] p-2">
-                          <span className="text-[#6B5B5E] block">RFID Card UID</span>
-                          <span className="font-mono font-semibold text-[#2B1D1E]">
-                            {popupResult.student.rfid_uid}
+                        <div className="rounded-[4px] bg-[#FBF7EE] border border-[#E5DAC3] p-3">
+                          <span className="text-[#6B5B5E] block">Year Level</span>
+                          <span className="text-sm font-bold text-[#6E0D25]">
+                            Year {popupResult.student.year_level}
                           </span>
                         </div>
                       </div>
                     </div>
                   </div>
 
-                  {/* Highlighted Time Attended Box */}
-                  {popupResult.time_in && (
+                  {/* Highlighted Real-Time Check-In / Check-Out Box */}
+                  {(isCheckout ? popupResult.time_out : popupResult.time_in) && (
                     <div className="rounded-[4px] bg-[#FFF9DB] border border-[#F2D06B] p-4 flex items-center justify-between gap-3">
                       <div className="flex items-center gap-3">
                         <div className="h-9 w-9 rounded-full bg-[#6E0D25] text-[#FEF5C7] flex items-center justify-center shrink-0">
@@ -492,10 +513,12 @@ export function StudentCheckinPage({ onNavigateSao }: StudentCheckinPageProps) {
                         </div>
                         <div>
                           <p className="text-[11px] font-bold uppercase tracking-wider text-[#6E0D25]">
-                            Time Attended
+                            {isCheckout ? 'Real Time Checked Out' : 'Real Time Checked In'}
                           </p>
                           <p className="font-heading text-sm font-bold text-[#2B1D1E]">
-                            {formatTimeDisplay(popupResult.time_in)}
+                            {formatTimeDisplay(
+                              (isCheckout ? popupResult.time_out : popupResult.time_in) || ''
+                            )}
                           </p>
                         </div>
                       </div>
@@ -507,16 +530,10 @@ export function StudentCheckinPage({ onNavigateSao }: StudentCheckinPageProps) {
                   )}
                 </>
               ) : (
-                <div className="rounded-[4px] bg-[#FBF7EE] border border-[#E5DAC3] p-4 text-xs text-[#4A383B] space-y-1.5">
-                  <p>
-                    Entered RFID UID:{' '}
-                    <span className="font-mono font-bold text-[#A4262C]">
-                      {popupResult.rfid_uid || 'N/A'}
-                    </span>
-                  </p>
+                <div className="rounded-[4px] bg-[#FBF7EE] border border-[#E5DAC3] p-4 text-xs text-[#4A383B]">
                   <p className="text-[#6B5B5E]">
-                    This RFID card is not linked to any student profile. Please visit the Student
-                    Affairs Office (SAO) desk to register your RFID ID card.
+                    This RFID card is not linked to any registered profile. Please visit the IT
+                    Department desk to register your RFID ID card.
                   </p>
                 </div>
               )}
@@ -530,7 +547,7 @@ export function StudentCheckinPage({ onNavigateSao }: StudentCheckinPageProps) {
                   }}
                   className="rounded-[4px] bg-[#6E0D25] hover:bg-[#53081B] px-5 py-2 text-xs font-semibold text-white cursor-pointer"
                 >
-                  Done — Next Student
+                  Done — Next Tap
                 </button>
               </div>
             </div>

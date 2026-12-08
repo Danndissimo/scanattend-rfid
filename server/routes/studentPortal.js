@@ -51,12 +51,16 @@ export function createStudentPortalRouter(db, studentAdapter) {
          e.end_time,
          e.status,
          e.target_audience,
-         a.time_in
+         a.time_in,
+         ex.status AS excuse_status,
+         ex.reason AS excuse_reason
        FROM events e
        LEFT JOIN attendance_logs a
          ON a.event_id = e.event_id AND a.student_id = ?
+       LEFT JOIN excused_absences ex
+         ON ex.event_id = e.event_id AND ex.student_id = ?
        ORDER BY e.event_date DESC, e.event_id DESC`,
-      [student.student_id]
+      [student.student_id, student.student_id]
     );
 
     const events = eventRows.map((event) => {
@@ -64,6 +68,8 @@ export function createStudentPortalRouter(db, studentAdapter) {
       let attendance_status = 'Not Applicable';
       if (event.time_in) {
         attendance_status = 'Present';
+      } else if (eligible && event.excuse_status) {
+        attendance_status = 'Excused';
       } else if (eligible && event.status === 'Completed') {
         attendance_status = 'Absent';
       } else if (eligible && event.status === 'Ongoing') {
@@ -81,7 +87,11 @@ export function createStudentPortalRouter(db, studentAdapter) {
     const attendedEvents = events.filter(
       (event) => event.eligible && event.status === 'Completed' && event.time_in
     ).length;
-    const absences = completedEligibleEvents - attendedEvents;
+    const excusedEvents = events.filter(
+      (event) =>
+        event.eligible && event.status === 'Completed' && !event.time_in && Boolean(event.excuse_status)
+    ).length;
+    const absences = completedEligibleEvents - attendedEvents - excusedEvents;
 
     return res.json({
       student: {

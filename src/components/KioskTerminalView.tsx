@@ -2,9 +2,12 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   AlertTriangle,
   CheckCircle2,
+  Clock,
   CreditCard,
   FolderOpen,
   Keyboard,
+  LogIn,
+  LogOut,
   Maximize2,
   Minimize2,
   Radio,
@@ -84,6 +87,7 @@ export function KioskTerminalView({
     null;
 
   const [rfidInput, setRfidInput] = useState('');
+  const [kioskMode, setKioskMode] = useState<'checkin' | 'checkout'>('checkin');
   const [focusLocked, setFocusLocked] = useState(true);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [kioskFullscreen, setKioskFullscreen] = useState(false);
@@ -158,7 +162,10 @@ export function KioskTerminalView({
       setRfidInput('');
       setSelectedLogId(null);
       try {
-        const result = await api.scanRfid(activeEvent.event_id, uid);
+        const result =
+          kioskMode === 'checkout'
+            ? await api.checkoutRfid(activeEvent.event_id, uid)
+            : await api.scanRfid(activeEvent.event_id, uid);
         setLastScan(result);
         if (soundEnabled) playBeep(result.alertLevel);
         if (result.totalAttendees !== undefined) {
@@ -179,7 +186,7 @@ export function KioskTerminalView({
         }
       }
     },
-    [activeEvent, submitting, soundEnabled, loadLiveState, onRefreshEvents, focusLocked]
+    [activeEvent, submitting, kioskMode, soundEnabled, loadLiveState, onRefreshEvents, focusLocked]
   );
 
   function handleFormSubmit(e: FormEvent) {
@@ -298,6 +305,31 @@ export function KioskTerminalView({
             <Usb className="h-3.5 w-3.5 text-[#6E0D25]" />
             Serial Reader
           </button>
+
+          <div className="inline-flex rounded-[4px] border border-[#E5DAC3] bg-[#FBF7EE] p-0.5">
+            <button
+              type="button"
+              onClick={() => setKioskMode('checkin')}
+              className={`rounded-[3px] px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
+                kioskMode === 'checkin'
+                  ? 'bg-[#6E0D25] text-white'
+                  : 'text-[#4A383B] hover:text-[#6E0D25]'
+              }`}
+            >
+              Check-In
+            </button>
+            <button
+              type="button"
+              onClick={() => setKioskMode('checkout')}
+              className={`rounded-[3px] px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
+                kioskMode === 'checkout'
+                  ? 'bg-[#6E0D25] text-white'
+                  : 'text-[#4A383B] hover:text-[#6E0D25]'
+              }`}
+            >
+              Check-Out
+            </button>
+          </div>
 
           <button
             type="button"
@@ -476,16 +508,26 @@ export function KioskTerminalView({
                         <p className="text-[13px] font-semibold text-[#2B1D1E] truncate">
                           {log.full_name}
                         </p>
-                        <span className="text-[11px] font-medium text-[#6E0D25] shrink-0">
-                          {formatTimeDisplay(log.time_in).split(',').pop()?.trim()}
-                        </span>
                       </div>
                       <p className="text-xs text-[#4A383B] truncate">
-                        {log.course} • Year {log.year_level} ({log.gender})
+                        {log.course} • Year {log.year_level} • ID: {log.student_id}
                       </p>
-                      <p className="text-[11px] font-mono text-[#6B5B5E] truncate">
-                        ID: {log.student_id} • UID: {log.rfid_uid}
-                      </p>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                        <span className="inline-flex items-center gap-1 rounded-[3px] bg-[#DFF6DD] border border-[#107C10]/30 px-2 py-0.5 text-[11px] font-bold text-[#0B5A0B]">
+                          <LogIn className="h-3 w-3" />
+                          In: {formatTimeDisplay(log.time_in).split(',').pop()?.trim()}
+                        </span>
+                        {log.time_out ? (
+                          <span className="inline-flex items-center gap-1 rounded-[3px] bg-[#FEF5C7] border border-[#6E0D25]/30 px-2 py-0.5 text-[11px] font-bold text-[#6E0D25]">
+                            <LogOut className="h-3 w-3" />
+                            Out: {formatTimeDisplay(log.time_out).split(',').pop()?.trim()}
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 rounded-[3px] bg-[#F5ECD8] px-2 py-0.5 text-[10px] font-semibold text-[#6B5B5E]">
+                            Out: —
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </button>
                 );
@@ -551,7 +593,11 @@ export function KioskTerminalView({
                 className="inline-flex items-center justify-center gap-1.5 rounded-[4px] bg-[#6E0D25] hover:bg-[#53081B] disabled:opacity-50 px-5 py-2.5 text-xs font-semibold text-white transition cursor-pointer"
               >
                 <CreditCard className="h-4 w-4" />
-                {submitting ? 'Verifying...' : 'Verify Tap'}
+                {submitting
+                  ? 'Verifying...'
+                  : kioskMode === 'checkout'
+                    ? 'Verify Check-Out'
+                    : 'Verify Check-In'}
               </button>
             </form>
           </div>
@@ -589,10 +635,14 @@ export function KioskTerminalView({
                 <div>
                   <p className="text-[11px] font-bold uppercase tracking-wider">
                     {lastScan.outcome === 'SUCCESS'
-                      ? 'Check-In Verified — Anti-Proxy Visual Confirmation'
-                      : lastScan.outcome === 'DUPLICATE'
-                        ? 'Duplicate Tap Blocked'
-                        : 'Verification Alert'}
+                      ? 'Check-In Verified'
+                      : lastScan.outcome === 'CHECKOUT_SUCCESS'
+                        ? 'Check-Out Verified'
+                        : lastScan.outcome === 'DUPLICATE'
+                          ? 'Duplicate Check-In Blocked'
+                          : lastScan.outcome === 'ALREADY_CHECKED_OUT'
+                            ? 'Duplicate Check-Out Blocked'
+                            : 'Verification Alert'}
                   </p>
                   <h3 className="font-heading text-base sm:text-lg font-bold">{lastScan.message}</h3>
                 </div>
@@ -603,67 +653,58 @@ export function KioskTerminalView({
                   <img
                     src={lastScan.student.profile_photo_url}
                     alt={lastScan.student.full_name}
-                    className="h-36 w-36 rounded-[6px] object-cover border border-[#E5DAC3] shadow-xs shrink-0"
+                    className="h-32 w-32 rounded-[6px] object-cover border border-[#E5DAC3] shadow-xs shrink-0"
                   />
-                  <div className="flex-1 text-center sm:text-left">
-                    <div className="flex flex-wrap items-center justify-center sm:justify-start gap-1.5">
-                      <span className="rounded-[3px] bg-[#6E0D25] px-2 py-0.5 text-xs font-bold text-white">
-                        {lastScan.student.course}
-                      </span>
-                      <span className="rounded-[3px] bg-[#FFF9DB] px-2 py-0.5 text-xs font-semibold text-[#6E0D25]">
-                        Year {lastScan.student.year_level}
-                      </span>
-                      <span className="rounded-[3px] bg-[#F5ECD8] px-2 py-0.5 text-xs font-medium text-[#4A383B]">
-                        {lastScan.student.gender}
-                      </span>
+                  <div className="flex-1 w-full space-y-4 text-center sm:text-left">
+                    <div>
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6B5B5E]">
+                        Name
+                      </p>
+                      <h4 className="mt-0.5 font-heading text-xl font-bold text-[#2B1D1E]">
+                        {lastScan.student.full_name}
+                      </h4>
                     </div>
 
-                    <h4 className="mt-2.5 font-heading text-xl font-bold text-[#2B1D1E]">
-                      {lastScan.student.full_name}
-                    </h4>
-
-                    <dl className="mt-3 grid grid-cols-2 gap-3 text-xs border-t border-[#E5DAC3] pt-3">
-                      <div>
-                        <dt className="text-[#6B5B5E]">Student Number</dt>
-                        <dd className="font-mono font-bold text-[#2B1D1E] mt-0.5">
+                    <dl className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs border-t border-[#E5DAC3] pt-4 text-left">
+                      <div className="rounded-[4px] bg-[#FBF7EE] border border-[#E5DAC3] p-3">
+                        <dt className="text-[#6B5B5E]">ID Number</dt>
+                        <dd className="font-mono text-sm font-bold text-[#2B1D1E] mt-0.5">
                           {lastScan.student.student_id}
                         </dd>
                       </div>
-                      <div>
-                        <dt className="text-[#6B5B5E]">RFID Card UID</dt>
-                        <dd className="font-mono font-semibold text-[#2B1D1E] mt-0.5">
-                          {lastScan.student.rfid_uid}
+                      <div className="rounded-[4px] bg-[#FBF7EE] border border-[#E5DAC3] p-3">
+                        <dt className="text-[#6B5B5E]">Year Level</dt>
+                        <dd className="text-sm font-bold text-[#6E0D25] mt-0.5">
+                          Year {lastScan.student.year_level}
                         </dd>
                       </div>
-                      {lastScan.time_in && (
-                        <div className="col-span-2">
-                          <dt className="text-[#6B5B5E]">Recorded Timestamp</dt>
-                          <dd className="font-semibold text-[#2B1D1E] mt-0.5">
-                            {formatTimeDisplay(lastScan.time_in)}
+                      {(lastScan.time_out || lastScan.time_in) && (
+                        <div className="rounded-[4px] bg-[#FFF9DB] border border-[#F2D06B] p-3">
+                          <dt className="text-[#6E0D25] font-semibold">
+                            {lastScan.time_out ? 'Real Time Checked Out' : 'Real Time Checked In'}
+                          </dt>
+                          <dd className="font-bold text-[#2B1D1E] mt-0.5">
+                            {formatTimeDisplay((lastScan.time_out || lastScan.time_in) || '')}
                           </dd>
                         </div>
                       )}
                     </dl>
 
                     {lastScan.alertLevel === 'green' && (
-                      <div className="mt-4 inline-flex items-center gap-1.5 rounded-[4px] bg-[#DFF6DD] px-3 py-1.5 text-xs font-semibold text-[#107C10]">
+                      <div className="inline-flex items-center gap-1.5 rounded-[4px] bg-[#DFF6DD] px-3 py-1.5 text-xs font-semibold text-[#107C10]">
                         <ShieldAlert className="h-4 w-4" />
-                        Confirm person at terminal matches ID photo above.
+                        {lastScan.outcome === 'CHECKOUT_SUCCESS'
+                          ? 'Check-out time recorded.'
+                          : 'Confirm person at terminal matches ID photo.'}
                       </div>
                     )}
                   </div>
                 </div>
               ) : (
-                <div className="p-6 text-xs text-[#4A383B] space-y-1.5">
-                  <p>
-                    Scanned Card UID:{' '}
-                    <span className="font-mono font-bold text-[#A4262C]">
-                      {lastScan.rfid_uid || 'N/A'}
-                    </span>
-                  </p>
+                <div className="p-6 text-xs text-[#4A383B]">
                   <p className="text-[#6B5B5E]">
                     This RFID card is not registered in the Student Directory. Direct the student to
-                    SAO Registration to bind their card UID.
+                    the IT Department to register their card UID.
                   </p>
                 </div>
               )}
@@ -680,19 +721,72 @@ export function KioskTerminalView({
                   alt={selectedLog.full_name}
                   className="h-28 w-28 rounded-[6px] object-cover border border-[#E5DAC3]"
                 />
-                <div className="space-y-1.5 text-center sm:text-left">
-                  <h3 className="font-heading text-lg font-bold text-[#2B1D1E]">
-                    {selectedLog.full_name}
-                  </h3>
-                  <p className="text-xs text-[#4A383B]">
-                    {selectedLog.course} • Year {selectedLog.year_level} • {selectedLog.gender}
-                  </p>
-                  <p className="text-xs font-mono text-[#6B5B5E]">
-                    ID: {selectedLog.student_id} | RFID: {selectedLog.rfid_uid}
-                  </p>
-                  <p className="text-xs text-[#107C10] font-semibold pt-1">
-                    Checked in at {formatTimeDisplay(selectedLog.time_in)}
-                  </p>
+                <div className="flex-1 space-y-3 text-center sm:text-left">
+                  <div>
+                    <h3 className="font-heading text-lg font-bold text-[#2B1D1E]">
+                      {selectedLog.full_name}
+                    </h3>
+                    <p className="text-xs text-[#4A383B] mt-0.5">
+                      {selectedLog.course} • Year {selectedLog.year_level} • {selectedLog.gender} •{' '}
+                      <span className="font-mono font-semibold">ID: {selectedLog.student_id}</span>
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                    <div className="rounded-[5px] bg-[#DFF6DD] border border-[#107C10]/30 p-3 flex items-center gap-3 text-left">
+                      <div className="h-9 w-9 rounded-full bg-[#107C10] text-white flex items-center justify-center shrink-0">
+                        <LogIn className="h-4 w-4" />
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#0B5A0B]">
+                          Time In
+                        </p>
+                        <p className="font-heading text-sm font-bold text-[#0B5A0B]">
+                          {formatTimeDisplay(selectedLog.time_in)}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div
+                      className={`rounded-[5px] border p-3 flex items-center gap-3 text-left ${
+                        selectedLog.time_out
+                          ? 'bg-[#FEF5C7] border-[#6E0D25]/30'
+                          : 'bg-[#F5ECD8]/60 border-[#E5DAC3]'
+                      }`}
+                    >
+                      <div
+                        className={`h-9 w-9 rounded-full flex items-center justify-center shrink-0 ${
+                          selectedLog.time_out
+                            ? 'bg-[#6E0D25] text-[#FEF5C7]'
+                            : 'bg-[#E5DAC3] text-[#6B5B5E]'
+                        }`}
+                      >
+                        {selectedLog.time_out ? (
+                          <LogOut className="h-4 w-4" />
+                        ) : (
+                          <Clock className="h-4 w-4" />
+                        )}
+                      </div>
+                      <div>
+                        <p
+                          className={`text-[10px] font-bold uppercase tracking-wider ${
+                            selectedLog.time_out ? 'text-[#6E0D25]' : 'text-[#6B5B5E]'
+                          }`}
+                        >
+                          Time Out
+                        </p>
+                        <p
+                          className={`font-heading text-sm font-bold ${
+                            selectedLog.time_out ? 'text-[#6E0D25]' : 'text-[#6B5B5E]'
+                          }`}
+                        >
+                          {selectedLog.time_out
+                            ? formatTimeDisplay(selectedLog.time_out)
+                            : 'Not checked out yet'}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>

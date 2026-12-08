@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { processRfidScan } from '../services/scanService.js';
+import { processRfidCheckout, processRfidScan } from '../services/scanService.js';
 
 export function createPublicRouter(db, studentAdapter) {
   const router = Router();
@@ -37,6 +37,17 @@ export function createPublicRouter(db, studentAdapter) {
       eventId: req.body?.event_id,
       rfidUid: req.body?.rfid_uid,
       verifierUserId: req.user?.user_id ?? null,
+    });
+    return res.status(status).json(payload);
+  });
+
+  // Direct student RFID self-check-out endpoint updating time_out in attendance_logs
+  router.post('/checkout', async (req, res) => {
+    const { status, payload } = await processRfidCheckout({
+      db,
+      studentAdapter,
+      eventId: req.body?.event_id,
+      rfidUid: req.body?.rfid_uid,
     });
     return res.status(status).json(payload);
   });
