@@ -51,6 +51,7 @@ export function createAnalyticsRouter(db) {
         timeline15Min: [],
         eventComparison: [],
         attendees: [],
+        absentStudents: [],
       });
     }
 
@@ -77,6 +78,7 @@ export function createAnalyticsRouter(db) {
          a.student_id,
          a.rfid_uid,
          a.time_in,
+         a.time_out,
          s.full_name,
          s.course,
          s.year_level,
@@ -182,12 +184,55 @@ export function createAnalyticsRouter(db) {
       };
     });
 
+    const absentRows = await db.query(
+      `SELECT
+         e.event_id,
+         e.event_name,
+         e.event_date,
+         s.student_id,
+         s.full_name,
+         s.course,
+         s.year_level,
+         s.gender,
+         s.profile_photo_url,
+         ex.excuse_id,
+         ex.status AS excuse_status,
+         ex.reason AS excuse_reason,
+         u.full_name AS approved_by_name
+       FROM events e
+       JOIN students s ON s.status = 'Active'
+       LEFT JOIN attendance_logs a
+         ON a.event_id = e.event_id AND a.student_id = s.student_id
+       LEFT JOIN excused_absences ex
+         ON ex.event_id = e.event_id AND ex.student_id = s.student_id
+       LEFT JOIN users u
+         ON u.user_id = ex.approved_by
+       WHERE e.event_id IN (${placeholders})
+         AND a.log_id IS NULL
+       ORDER BY e.event_date DESC, s.course ASC, s.year_level DESC, s.full_name ASC`,
+      selectedEventIds
+    );
+
+    const absentStudents = absentRows.filter((row) => {
+      if (filterCourse !== 'ALL' && row.course.toUpperCase() !== filterCourse) return false;
+      if (filterYear !== 'ALL' && Number(row.year_level) !== Number(filterYear)) return false;
+      if (filterGender !== 'ALL' && row.gender !== filterGender) return false;
+      if (filterSearch) {
+        const hay = `${row.full_name} ${row.student_id} ${row.course}`.toLowerCase();
+        if (!hay.includes(filterSearch)) return false;
+      }
+      return true;
+    });
+
+    const excusedCount = absentStudents.filter((s) => Boolean(s.excuse_status)).length;
+
     return res.json({
       selectedEvents,
       summary: {
         totalAttendees,
         unfilteredAttendees: allEventLogs.length,
         activeStudentsTotal,
+        excusedCount,
         turnoutRatePct:
           activeStudentsTotal > 0 && selectedEvents.length === 1
             ? Math.round((allEventLogs.length / activeStudentsTotal) * 1000) / 10
@@ -200,7 +245,86 @@ export function createAnalyticsRouter(db) {
       timeline15Min,
       eventComparison,
       attendees: filteredLogs,
+      absentStudents,
     });
+  });
+
+  // Mark or update an absent student as Excused (with formal status & excuse letter reason)
+  router.put('/excuses', requireRole('SAO_Admin'), async (req, res) => {
+    const eventId = Number(req.body?.event_id);
+    const studentId = String(req.body?.student_id || '').trim();
+    const status = String(req.body?.status || 'Excused').trim() || 'Excused';
+    const reason = String(req.body?.reason || '').trim();
+
+    if (!eventId || !studentId || !reason) {
+      return res.status(400).json({
+        error: 'event_id, student_id, and an excuse reason/formality are required.',
+      });
+    }
+    if (status.length > 60 || reason.length > 255) {
+      return res.status(400).json({ error: 'Status or reason exceeds maximum length.' });
+    }
+
+    const event = await db.queryOne('SELECT event_id FROM events WHERE event_id = ?', [eventId]);
+    if (!event) return res.status(404).json({ error: 'Event not found.' });
+
+    const student = await db.queryOne('SELECT student_id FROM students WHERE student_id = ?', [
+      studentId,
+    ]);
+    if (!student) return res.status(404).json({ error: 'Student not found.' });
+
+    const existingTap = await db.queryOne(
+      'SELECT log_id FROM attendance_logs WHERE event_id = ? AND student_id = ?',
+      [eventId, studentId]
+    );
+    if (existingTap) {
+      return res.status(409).json({
+        error: 'Student already checked in to this event and cannot be marked excused.',
+      });
+    }
+
+    const existingExcuse = await db.queryOne(
+      'SELECT excuse_id FROM excused_absences WHERE event_id = ? AND student_id = ?',
+      [eventId, studentId]
+    );
+
+    if (existingExcuse) {
+      await db.execute(
+        `UPDATE excused_absences
+         SET status = ?, reason = ?, approved_by = ?, updated_at = CURRENT_TIMESTAMP
+         WHERE excuse_id = ?`,
+        [status, reason, req.user.user_id, existingExcuse.excuse_id]
+      );
+    } else {
+      await db.execute(
+        `INSERT INTO excused_absences (event_id, student_id, status, reason, approved_by)
+         VALUES (?, ?, ?, ?, ?)`,
+        [eventId, studentId, status, reason, req.user.user_id]
+      );
+    }
+
+    const saved = await db.queryOne(
+      `SELECT ex.*, u.full_name AS approved_by_name
+       FROM excused_absences ex
+       LEFT JOIN users u ON u.user_id = ex.approved_by
+       WHERE ex.event_id = ? AND ex.student_id = ?`,
+      [eventId, studentId]
+    );
+
+    return res.json({ excuse: saved });
+  });
+
+  router.delete('/excuses/:eventId/:studentId', requireRole('SAO_Admin'), async (req, res) => {
+    const eventId = Number(req.params.eventId);
+    const studentId = decodeURIComponent(req.params.studentId);
+    const result = await db.execute(
+      'DELETE FROM excused_absences WHERE event_id = ? AND student_id = ?',
+      [eventId, studentId]
+    );
+    if (result.affectedRows === 0) {
+      return res.status(404).json({ error: 'Excused absence record not found.' });
+    }
+    return res.json({ ok: true });
   });
 
   return router;

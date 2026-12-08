@@ -11,6 +11,7 @@ CREATE DATABASE IF NOT EXISTS `scanattend_sscrm`
 USE `scanattend_sscrm`;
 
 -- Drop existing tables in dependency order for clean re-initialization
+DROP TABLE IF EXISTS `excused_absences`;
 DROP TABLE IF EXISTS `attendance_logs`;
 DROP TABLE IF EXISTS `events`;
 DROP TABLE IF EXISTS `student_accounts`;
@@ -18,14 +19,14 @@ DROP TABLE IF EXISTS `students`;
 DROP TABLE IF EXISTS `users`;
 
 -- ----------------------------------------------------------------------------
--- 1. users (SAO Administrators & Event Staff)
+-- 1. users (SAO Director & IT Department)
 -- ----------------------------------------------------------------------------
 CREATE TABLE `users` (
   `user_id` INT AUTO_INCREMENT PRIMARY KEY,
   `full_name` VARCHAR(150) NOT NULL,
   `email` VARCHAR(150) NOT NULL,
   `password_hash` VARCHAR(255) NOT NULL,
-  `role` ENUM('SAO_Admin', 'Event_Staff') NOT NULL DEFAULT 'Event_Staff',
+  `role` ENUM('SAO_Admin', 'IT_Department') NOT NULL DEFAULT 'IT_Department',
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY `uq_users_email` (`email`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -52,7 +53,7 @@ CREATE TABLE `students` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ----------------------------------------------------------------------------
--- 3. student_accounts (SAO-provisioned student portal credentials)
+-- 3. student_accounts (IT-provisioned student portal credentials)
 -- ----------------------------------------------------------------------------
 CREATE TABLE `student_accounts` (
   `student_id` VARCHAR(20) NOT NULL PRIMARY KEY,
@@ -95,6 +96,7 @@ CREATE TABLE `attendance_logs` (
   `student_id` VARCHAR(20) NOT NULL,
   `rfid_uid` VARCHAR(64) NOT NULL,
   `time_in` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `time_out` TIMESTAMP NULL DEFAULT NULL,
   `verified_by` INT NOT NULL,
   UNIQUE KEY `uq_event_student` (`event_id`, `student_id`),
   KEY `idx_logs_event_time` (`event_id`, `time_in`),
@@ -110,18 +112,42 @@ CREATE TABLE `attendance_logs` (
     ON UPDATE CASCADE ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- ----------------------------------------------------------------------------
+-- 6. excused_absences (SAO-Approved Excused Absences for Event Non-Attendees)
+-- ----------------------------------------------------------------------------
+CREATE TABLE `excused_absences` (
+  `excuse_id` INT AUTO_INCREMENT PRIMARY KEY,
+  `event_id` INT NOT NULL,
+  `student_id` VARCHAR(20) NOT NULL,
+  `status` VARCHAR(60) NOT NULL DEFAULT 'Excused',
+  `reason` VARCHAR(255) NOT NULL,
+  `approved_by` INT NOT NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY `uq_excused_event_student` (`event_id`, `student_id`),
+  CONSTRAINT `fk_excused_event`
+    FOREIGN KEY (`event_id`) REFERENCES `events` (`event_id`)
+    ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT `fk_excused_student`
+    FOREIGN KEY (`student_id`) REFERENCES `students` (`student_id`)
+    ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT `fk_excused_approved_by`
+    FOREIGN KEY (`approved_by`) REFERENCES `users` (`user_id`)
+    ON UPDATE CASCADE ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- ============================================================================
 -- SEED DATA
 -- Password hashes below use Node.js scrypt format ("salt:hash") matching
 -- server/security.js:
---   sao.admin@sscrm.edu.ph   -> SaoAdmin@2026
---   event.staff@sscrm.edu.ph -> EventStaff@2026
+--   sao.admin@sscrm.edu.ph    -> SaoAdmin@2026
+--   it.dept@sscrm.edu.ph      -> ItDept@2026
 --   student.demo@sscrm.edu.ph -> Student@2026 (linked to 2023-00103)
 -- ============================================================================
 
 INSERT INTO `users` (`user_id`, `full_name`, `email`, `password_hash`, `role`) VALUES
   (1, 'Dr. Elena Mendoza (SAO Director)', 'sao.admin@sscrm.edu.ph', '19126d63030f7be23721b3a50e1f25bf:39de1f2deab3a5c8f13880ede528b24a0833fd7d1cae3b6b9996f5d92478f45f65d0c580ed9534a31d6bab7e8a95ed725cfbf554d7ce8fff177d72d8c14d544e', 'SAO_Admin'),
-  (2, 'Marco Villanueva (SAO Event Staff)', 'event.staff@sscrm.edu.ph', '3b624aeafb91c348111ed6b70b327e4b:8e9fbecab6f1c29e4ef7727ba869c4543064304d736086e7edbb5e17e4dec1f68ec226cbb8f6e9ac7aaa3008ac7fc1d18607afc6895ef2c8382854fde06fec96', 'Event_Staff');
+  (2, 'Marco Villanueva (IT Department)', 'it.dept@sscrm.edu.ph', '4aba8d89830b01732376246139d3ed30:d77f472929b0bd3c3f672aa22f39cf420565cc0438046df2a0ac3b02c64208d35e701d058ee8cac1d7c37e500628952e86663b25f97ea26135503c9d5151a829', 'IT_Department');
 
 INSERT INTO `student_accounts` (`student_id`, `email`, `password_hash`) VALUES
   ('2023-00103', 'student.demo@sscrm.edu.ph', '459ad60c6d8aa5b5e0fe627540bcba74:efe7065d688035e3300a7079adb0e77288421fd7017de05d60fe94f5a6500c79abd0dff9fd30038373695c8b7d90f139586dd58b539fb6ac034ab41b1d26d68d');
@@ -163,33 +189,33 @@ INSERT INTO `events` (`event_id`, `event_name`, `event_type`, `venue`, `event_da
 -- Note: 4th Year BSIT students '2023-00103' (Rapay) and '2023-00104' (Tulabing) are intentionally
 -- NOT checked in yet for Event 1 so you can test live RFID tapping immediately!
 INSERT INTO `attendance_logs` (`event_id`, `student_id`, `rfid_uid`, `time_in`, `verified_by`) VALUES
-  (1, '2023-00101', '0482910101', '2026-12-03 08:32:14', 2),
-  (1, '2023-00102', '0482910102', '2026-12-03 08:36:40', 2),
-  (1, '2023-00105', '0482910105', '2026-12-03 08:41:05', 2),
-  (1, '2023-00106', '0482910106', '2026-12-03 08:44:22', 2),
-  (1, '2024-00201', '0482910201', '2026-12-03 08:47:19', 2),
-  (1, '2024-00202', '0482910202', '2026-12-03 08:49:51', 2),
-  (1, '2024-00203', '0482910203', '2026-12-03 08:52:08', 2),
-  (1, '2023-00107', '0482910107', '2026-12-03 08:55:33', 2),
-  (1, '2025-00301', '0482910301', '2026-12-03 09:02:11', 2),
-  (1, '2025-00302', '0482910302', '2026-12-03 09:04:45', 2),
-  (1, '2023-00108', '0482910108', '2026-12-03 09:07:29', 2),
-  (1, '2023-00109', '0482910109', '2026-12-03 09:11:18', 2),
-  (1, '2024-00204', '0482910204', '2026-12-03 09:14:02', 2),
-  (1, '2025-00303', '0482910303', '2026-12-03 09:18:47', 2),
-  (1, '2026-00401', '0482910401', '2026-12-03 09:24:10', 2),
-  (1, '2026-00404', '0482910404', '2026-12-03 09:33:55', 2),
+  (1, '2023-00101', '0482910101', '2026-12-03 08:32:14', 1),
+  (1, '2023-00102', '0482910102', '2026-12-03 08:36:40', 1),
+  (1, '2023-00105', '0482910105', '2026-12-03 08:41:05', 1),
+  (1, '2023-00106', '0482910106', '2026-12-03 08:44:22', 1),
+  (1, '2024-00201', '0482910201', '2026-12-03 08:47:19', 1),
+  (1, '2024-00202', '0482910202', '2026-12-03 08:49:51', 1),
+  (1, '2024-00203', '0482910203', '2026-12-03 08:52:08', 1),
+  (1, '2023-00107', '0482910107', '2026-12-03 08:55:33', 1),
+  (1, '2025-00301', '0482910301', '2026-12-03 09:02:11', 1),
+  (1, '2025-00302', '0482910302', '2026-12-03 09:04:45', 1),
+  (1, '2023-00108', '0482910108', '2026-12-03 09:07:29', 1),
+  (1, '2023-00109', '0482910109', '2026-12-03 09:11:18', 1),
+  (1, '2024-00204', '0482910204', '2026-12-03 09:14:02', 1),
+  (1, '2025-00303', '0482910303', '2026-12-03 09:18:47', 1),
+  (1, '2026-00401', '0482910401', '2026-12-03 09:24:10', 1),
+  (1, '2026-00404', '0482910404', '2026-12-03 09:33:55', 1),
 
-  (2, '2026-00401', '0482910401', '2026-11-20 08:46:12', 2),
-  (2, '2026-00402', '0482910402', '2026-11-20 08:48:30', 2),
-  (2, '2026-00403', '0482910403', '2026-11-20 08:51:04', 2),
-  (2, '2026-00404', '0482910404', '2026-11-20 08:55:19', 2),
-  (2, '2025-00301', '0482910301', '2026-11-20 09:03:22', 2),
-  (2, '2025-00302', '0482910302', '2026-11-20 09:06:11', 2),
-  (2, '2025-00303', '0482910303', '2026-11-20 09:09:44', 2),
-  (2, '2025-00304', '0482910304', '2026-11-20 09:12:59', 2),
-  (2, '2024-00201', '0482910201', '2026-11-20 09:17:08', 2),
-  (2, '2024-00205', '0482910205', '2026-11-20 09:21:35', 2),
-  (2, '2024-00206', '0482910206', '2026-11-20 09:28:17', 2),
-  (2, '2023-00101', '0482910101', '2026-11-20 09:35:02', 2),
-  (2, '2023-00102', '0482910102', '2026-11-20 09:38:48', 2);
+  (2, '2026-00401', '0482910401', '2026-11-20 08:46:12', 1),
+  (2, '2026-00402', '0482910402', '2026-11-20 08:48:30', 1),
+  (2, '2026-00403', '0482910403', '2026-11-20 08:51:04', 1),
+  (2, '2026-00404', '0482910404', '2026-11-20 08:55:19', 1),
+  (2, '2025-00301', '0482910301', '2026-11-20 09:03:22', 1),
+  (2, '2025-00302', '0482910302', '2026-11-20 09:06:11', 1),
+  (2, '2025-00303', '0482910303', '2026-11-20 09:09:44', 1),
+  (2, '2025-00304', '0482910304', '2026-11-20 09:12:59', 1),
+  (2, '2024-00201', '0482910201', '2026-11-20 09:17:08', 1),
+  (2, '2024-00205', '0482910205', '2026-11-20 09:21:35', 1),
+  (2, '2024-00206', '0482910206', '2026-11-20 09:28:17', 1),
+  (2, '2023-00101', '0482910101', '2026-11-20 09:35:02', 1),
+  (2, '2023-00102', '0482910102', '2026-11-20 09:38:48', 1);

@@ -3,15 +3,18 @@ import {
   Award,
   Clock,
   Download,
+  FileCheck2,
   FileSpreadsheet,
   Filter,
   Printer,
   RotateCcw,
   Search,
+  Trash2,
   Users,
+  X,
 } from 'lucide-react';
 import { api } from '../api';
-import type { AnalyticsResponse, EventRecord, User } from '../types';
+import type { AbsentStudentRecord, AnalyticsResponse, EventRecord, User } from '../types';
 import {
   exportAttendeesCsv,
   exportAttendeesExcel,
@@ -44,6 +47,12 @@ export function SaoAnalyticsView({
   const [yearLevel, setYearLevel] = useState('ALL');
   const [gender, setGender] = useState('ALL');
   const [search, setSearch] = useState(globalSearch);
+
+  const [excuseTarget, setExcuseTarget] = useState<AbsentStudentRecord | null>(null);
+  const [excuseStatus, setExcuseStatus] = useState('Excused');
+  const [excuseReason, setExcuseReason] = useState('');
+  const [excuseSaving, setExcuseSaving] = useState(false);
+  const [excuseError, setExcuseError] = useState('');
   const [data, setData] = useState<AnalyticsResponse | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -430,7 +439,236 @@ export function SaoAnalyticsView({
             </table>
           </div>
         </div>
+
+        {/* Absent & Excused Students Table */}
+        <div className="rounded-[6px] bg-[#FFFDF8] border border-[#E5DAC3] shadow-[0_1px_3px_rgba(0,0,0,0.04)] overflow-hidden">
+          <div className="px-4 py-3 border-b border-[#E5DAC3] flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="font-heading text-sm font-bold text-[#2B1D1E]">
+                Absent &amp; Excused Students ({data?.absentStudents.length ?? 0})
+              </h3>
+              <p className="text-[11px] text-[#6B5B5E]">
+                Mark absent students as <strong>Excused</strong> when they submit a valid excuse
+                letter or official formality.
+              </p>
+            </div>
+            {summary?.excusedCount !== undefined && (
+              <span className="rounded-[3px] bg-[#E8F4FD] border border-[#005A9E]/25 px-2.5 py-1 text-[11px] font-bold text-[#005A9E]">
+                {summary.excusedCount} Excused
+              </span>
+            )}
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-[#FBF7EE] border-b border-[#E5DAC3] text-[11px] font-bold uppercase tracking-wider text-[#6B5B5E]">
+                <tr>
+                  <th className="px-4 py-2.5">Student</th>
+                  <th className="px-4 py-2.5">Student ID</th>
+                  <th className="px-4 py-2.5">Course &amp; Year</th>
+                  {selectedEvents.length > 1 && <th className="px-4 py-2.5">Event</th>}
+                  <th className="px-4 py-2.5">Status</th>
+                  <th className="px-4 py-2.5">Formality / Excuse Note</th>
+                  <th className="px-4 py-2.5 text-right">SAO Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E5DAC3]">
+                {!data || data.absentStudents.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="px-4 py-8 text-center text-[#6B5B5E]">
+                      No absent students match the selected criteria.
+                    </td>
+                  </tr>
+                ) : (
+                  data.absentStudents.map((row) => (
+                    <tr key={`${row.event_id}-${row.student_id}`} className="hover:bg-[#F5ECD8]/60">
+                      <td className="px-4 py-2.5 font-semibold text-[#2B1D1E]">
+                        {row.full_name}
+                      </td>
+                      <td className="px-4 py-2.5 font-mono text-[#4A383B]">{row.student_id}</td>
+                      <td className="px-4 py-2.5">
+                        <span className="font-semibold text-[#6E0D25]">{row.course}</span> • Yr{' '}
+                        {row.year_level}
+                      </td>
+                      {selectedEvents.length > 1 && (
+                        <td className="px-4 py-2.5 text-[#6B5B5E]">{row.event_name}</td>
+                      )}
+                      <td className="px-4 py-2.5">
+                        {row.excuse_status ? (
+                          <span className="inline-flex items-center gap-1 rounded-[3px] bg-[#E8F4FD] border border-[#005A9E]/25 px-2 py-0.5 text-[11px] font-bold text-[#005A9E]">
+                            <FileCheck2 className="h-3 w-3" />
+                            {row.excuse_status}
+                          </span>
+                        ) : (
+                          <span className="inline-flex rounded-[3px] bg-[#FDE7E9] px-2 py-0.5 text-[11px] font-bold text-[#A4262C]">
+                            Absent (Unexcused)
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-4 py-2.5 text-[#4A383B] max-w-xs">
+                        {row.excuse_reason ? (
+                          <div>
+                            <p className="truncate" title={row.excuse_reason}>
+                              {row.excuse_reason}
+                            </p>
+                            {row.approved_by_name && (
+                              <p className="text-[10px] text-[#6B5B5E]">
+                                Noted by {row.approved_by_name}
+                              </p>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-[#6B5B5E]">—</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-2.5 text-right whitespace-nowrap space-x-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setExcuseTarget(row);
+                            setExcuseStatus(row.excuse_status || 'Excused');
+                            setExcuseReason(row.excuse_reason || '');
+                            setExcuseError('');
+                          }}
+                          className="inline-flex items-center gap-1 rounded-[4px] border border-[#D4C3A3] bg-[#FBF7EE] hover:border-[#6E0D25] hover:bg-[#FEF5C7] px-2.5 py-1 text-[11px] font-semibold text-[#6E0D25] cursor-pointer"
+                        >
+                          <FileCheck2 className="h-3 w-3" />
+                          {row.excuse_status ? 'Edit Excuse' : 'Mark Excused'}
+                        </button>
+                        {row.excuse_status && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await api.removeExcusedAbsence(row.event_id, row.student_id);
+                              await loadAnalytics();
+                            }}
+                            title="Revert to Unexcused Absent"
+                            className="inline-flex items-center rounded-[4px] border border-[#E5DAC3] hover:bg-[#FDE7E9] hover:text-[#A4262C] p-1 text-[#6B5B5E] cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
       </div>
+
+      {/* Excused Absence Modal */}
+      {excuseTarget && (
+        <div className="no-print fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[2px]">
+          <div className="w-full max-w-md rounded-[6px] bg-[#FFFDF8] border border-[#E5DAC3] shadow-2xl overflow-hidden">
+            <div className="bg-[#6E0D25] text-[#FBF7EE] px-5 py-3.5 flex items-center justify-between">
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[#FEF5C7]">
+                  SAO Excused Absence
+                </p>
+                <h3 className="font-heading text-sm font-bold">{excuseTarget.full_name}</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setExcuseTarget(null)}
+                className="rounded p-1 hover:bg-white/15 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!excuseReason.trim()) {
+                  setExcuseError('Please enter the excuse letter or formality details.');
+                  return;
+                }
+                setExcuseSaving(true);
+                setExcuseError('');
+                try {
+                  await api.saveExcusedAbsence({
+                    event_id: excuseTarget.event_id,
+                    student_id: excuseTarget.student_id,
+                    status: excuseStatus.trim() || 'Excused',
+                    reason: excuseReason.trim(),
+                  });
+                  setExcuseTarget(null);
+                  await loadAnalytics();
+                } catch (err) {
+                  setExcuseError(
+                    err instanceof Error ? err.message : 'Unable to save excused absence.'
+                  );
+                } finally {
+                  setExcuseSaving(false);
+                }
+              }}
+              className="p-5 space-y-4 text-xs"
+            >
+              <div className="rounded-[4px] bg-[#FBF7EE] border border-[#E5DAC3] p-3 text-[#4A383B]">
+                <p className="font-semibold text-[#2B1D1E]">{excuseTarget.event_name}</p>
+                <p className="mt-0.5 font-mono text-[11px] text-[#6B5B5E]">
+                  ID: {excuseTarget.student_id} • {excuseTarget.course} Year {excuseTarget.year_level}
+                </p>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-[#2B1D1E] mb-1">
+                  Formal Classification
+                </label>
+                <select
+                  value={excuseStatus}
+                  onChange={(e) => setExcuseStatus(e.target.value)}
+                  className="w-full rounded-[4px] border border-[#D4C3A3] bg-[#FBF7EE] px-3 py-2 text-xs font-medium focus:border-[#6E0D25] focus:outline-none"
+                >
+                  <option value="Excused">Excused</option>
+                  <option value="Excused — Medical">Excused — Medical</option>
+                  <option value="Excused — Official Business">Excused — Official Business</option>
+                  <option value="Excused — Academic Conflict">Excused — Academic Conflict</option>
+                  <option value="Excused — Family Emergency">Excused — Family Emergency</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-[#2B1D1E] mb-1">
+                  Excuse Letter / Formality Details
+                </label>
+                <textarea
+                  rows={3}
+                  value={excuseReason}
+                  onChange={(e) => setExcuseReason(e.target.value)}
+                  placeholder="e.g., Submitted signed excuse letter with medical certificate."
+                  className="w-full rounded-[4px] border border-[#D4C3A3] bg-[#FBF7EE] px-3 py-2 text-xs focus:border-[#6E0D25] focus:bg-white focus:outline-none"
+                />
+              </div>
+
+              {excuseError && (
+                <p className="rounded-[4px] bg-[#FDE7E9] border border-[#A4262C]/30 px-3 py-2 text-xs font-semibold text-[#A4262C]">
+                  {excuseError}
+                </p>
+              )}
+
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setExcuseTarget(null)}
+                  className="rounded-[4px] border border-[#D4C3A3] px-4 py-1.5 font-semibold text-[#4A383B] hover:bg-[#F5ECD8] cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={excuseSaving}
+                  className="rounded-[4px] bg-[#6E0D25] hover:bg-[#53081B] disabled:opacity-60 px-4 py-1.5 font-semibold text-white cursor-pointer"
+                >
+                  {excuseSaving ? 'Saving...' : 'Save Excused Status'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Print-Ready Official PDF Report Layout */}
       <div className="print-only text-[#2B1D1E]">

@@ -6,11 +6,11 @@ import { hashPassword } from '../security.js';
 export function createStudentsRouter(studentAdapter, db) {
   const router = Router();
 
-  router.get('/adapter-status', requireRole('SAO_Admin'), (_req, res) => {
+  router.get('/adapter-status', requireRole('IT_Department'), (_req, res) => {
     return res.json(studentAdapter.getAdapterInfo());
   });
 
-  router.get('/', requireRole('SAO_Admin', 'Event_Staff'), async (req, res) => {
+  router.get('/', requireRole('IT_Department'), async (req, res) => {
     const students = await studentAdapter.listStudents({
       course: req.query.course,
       year_level: req.query.year_level,
@@ -24,7 +24,7 @@ export function createStudentsRouter(studentAdapter, db) {
     });
   });
 
-  router.get('/:studentId/account', requireRole('SAO_Admin'), async (req, res) => {
+  router.get('/:studentId/account', requireRole('IT_Department'), async (req, res) => {
     const studentId = decodeURIComponent(req.params.studentId);
     const student = await studentAdapter.findByStudentId(studentId);
     if (!student) return res.status(404).json({ error: 'Student not found.' });
@@ -36,7 +36,7 @@ export function createStudentsRouter(studentAdapter, db) {
     return res.json({ account });
   });
 
-  router.put('/:studentId/account', requireRole('SAO_Admin'), async (req, res) => {
+  router.put('/:studentId/account', requireRole('IT_Department'), async (req, res) => {
     const studentId = decodeURIComponent(req.params.studentId);
     const student = await studentAdapter.findByStudentId(studentId);
     if (!student) return res.status(404).json({ error: 'Student not found.' });
@@ -89,7 +89,7 @@ export function createStudentsRouter(studentAdapter, db) {
     return res.json({ account: { email } });
   });
 
-  router.post('/', requireRole('SAO_Admin'), async (req, res) => {
+  router.post('/', requireRole('IT_Department'), async (req, res) => {
     const {
       student_id,
       rfid_uid,
@@ -140,7 +140,7 @@ export function createStudentsRouter(studentAdapter, db) {
     }
   });
 
-  router.put('/:studentId', requireRole('SAO_Admin'), async (req, res) => {
+  router.put('/:studentId', requireRole('IT_Department'), async (req, res) => {
     const studentId = decodeURIComponent(req.params.studentId);
     const patch = { ...req.body };
 
@@ -170,7 +170,7 @@ export function createStudentsRouter(studentAdapter, db) {
     }
   });
 
-  router.delete('/:studentId', requireRole('SAO_Admin'), async (req, res) => {
+  router.delete('/:studentId', requireRole('IT_Department'), async (req, res) => {
     const studentId = decodeURIComponent(req.params.studentId);
     const deleted = await studentAdapter.deleteStudent(studentId);
     if (!deleted) {
@@ -180,7 +180,7 @@ export function createStudentsRouter(studentAdapter, db) {
     return res.json({ ok: true });
   });
 
-  router.post('/bulk-import', requireRole('SAO_Admin'), async (req, res) => {
+  router.post('/bulk-import', requireRole('IT_Department'), async (req, res) => {
     const records = Array.isArray(req.body?.records) ? req.body.records : null;
     if (!records || records.length === 0) {
       return res.status(400).json({

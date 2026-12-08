@@ -167,9 +167,9 @@ export function LoginView({ onSuccess, onOpenStudentStation }: LoginViewProps) {
                   className="text-left rounded-[4px] border border-[#E5DAC3] bg-[#FBF7EE] hover:border-[#6E0D25] hover:bg-[#FEF9DC] p-3 transition cursor-pointer"
                 >
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-[#6E0D25]">SAO Administrator</span>
+                    <span className="text-xs font-bold text-[#6E0D25]">SAO Director</span>
                     <span className="text-[10px] font-semibold bg-[#FEF5C7] text-[#6E0D25] px-1.5 py-0.5 rounded-[2px]">
-                      Admin
+                      SAO
                     </span>
                   </div>
                   <p className="mt-1 text-[11px] font-mono text-[#6B5B5E] truncate">
@@ -179,17 +179,17 @@ export function LoginView({ onSuccess, onOpenStudentStation }: LoginViewProps) {
 
                 <button
                   type="button"
-                  onClick={() => fillDemo('event.staff@sscrm.edu.ph', 'EventStaff@2026')}
+                  onClick={() => fillDemo('it.dept@sscrm.edu.ph', 'ItDept@2026')}
                   className="text-left rounded-[4px] border border-[#E5DAC3] bg-[#FBF7EE] hover:border-[#6E0D25] hover:bg-[#FEF9DC] p-3 transition cursor-pointer"
                 >
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-[#2B1D1E]">Event Staff</span>
+                    <span className="text-xs font-bold text-[#2B1D1E]">IT Department</span>
                     <span className="text-[10px] font-semibold bg-[#F5ECD8] text-[#4A383B] px-1.5 py-0.5 rounded-[2px]">
-                      Kiosk
+                      Registry
                     </span>
                   </div>
                   <p className="mt-1 text-[11px] font-mono text-[#6B5B5E] truncate">
-                    event.staff@sscrm.edu.ph
+                    it.dept@sscrm.edu.ph
                   </p>
                 </button>
 

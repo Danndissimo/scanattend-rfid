@@ -7,7 +7,7 @@ const VALID_STATUSES = ['Upcoming', 'Ongoing', 'Completed'];
 export function createEventsRouter(db) {
   const router = Router();
 
-  router.get('/', requireRole('SAO_Admin', 'Event_Staff'), async (_req, res) => {
+  router.get('/', requireRole('SAO_Admin'), async (_req, res) => {
     const events = await db.query(
       `SELECT
          e.event_id,

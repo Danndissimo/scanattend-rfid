@@ -17,9 +17,9 @@ ScanAttend replaces manual paper sign-in sheets and spreadsheets at official col
 
 ## Core Modules
 
-1. **Authentication & RBAC (`SAO_Admin` & `Event_Staff`):**
-   - `SAO_Admin`: Full access to Live RFID Kiosk, Events Manager, Student & RFID Directory (CRUD + Bulk CSV Import), and SAO Post-Event Analytics & Exports.
-   - `Event_Staff`: Restricted to Live RFID Kiosk Terminal & live attendance monitoring.
+1. **Authentication & RBAC (`SAO_Admin` & `IT_Department`):**
+   - `SAO_Admin` (SAO Director): Full access to Events Manager (event creation & management), Live RFID Kiosk & attendance monitoring, and SAO Post-Event Analytics & Exports.
+   - `IT_Department`: Dedicated access to Student & RFID Directory (student UID registration, CRUD, Bulk CSV Import, and student portal account provisioning).
 2. **Live RFID Kiosk Terminal (Anti-Proxy & Real-Time):**
    - Auto-focused input for USB keyboard-wedge RFID readers (UID + `Enter`) plus optional Web Serial API reader support.
    - **Red Alert:** Unregistered RFID Card or Inactive student record.
@@ -81,11 +81,11 @@ Open **http://localhost:5173** in your browser.
 
 | Role | Email | Password |
 |---|---|---|
-| **SAO Admin** | `sao.admin@sscrm.edu.ph` | `SaoAdmin@2026` |
-| **Event Staff** | `event.staff@sscrm.edu.ph` | `EventStaff@2026` |
+| **SAO Director** | `sao.admin@sscrm.edu.ph` | `SaoAdmin@2026` |
+| **IT Department** | `it.dept@sscrm.edu.ph` | `ItDept@2026` |
 | **Student Portal** | `student.demo@sscrm.edu.ph` | `Student@2026` |
 
-SAO administrators can provision or reset a student's portal credentials from the student's
+IT Department staff can provision or reset a student's portal credentials from the student's
 directory profile using **Student Login**. Student accounts only see their own event attendance;
 absences are counted for completed events whose target audience includes their program or all
 students. Change demo credentials before using a production deployment.

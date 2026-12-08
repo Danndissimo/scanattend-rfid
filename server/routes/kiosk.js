@@ -1,11 +1,11 @@
 import { Router } from 'express';
 import { requireRole } from '../middleware.js';
-import { processRfidScan } from '../services/scanService.js';
+import { processRfidCheckout, processRfidScan } from '../services/scanService.js';
 
 export function createKioskRouter(db, studentAdapter) {
   const router = Router();
 
-  router.get('/events/:eventId/live', requireRole('SAO_Admin', 'Event_Staff'), async (req, res) => {
+  router.get('/events/:eventId/live', requireRole('SAO_Admin'), async (req, res) => {
     const eventId = Number(req.params.eventId);
     const event = await db.queryOne('SELECT * FROM events WHERE event_id = ?', [eventId]);
     if (!event) {
@@ -27,6 +27,7 @@ export function createKioskRouter(db, studentAdapter) {
          a.student_id,
          a.rfid_uid,
          a.time_in,
+         a.time_out,
          s.full_name,
          s.course,
          s.year_level,
@@ -50,13 +51,23 @@ export function createKioskRouter(db, studentAdapter) {
     });
   });
 
-  router.post('/scan', requireRole('SAO_Admin', 'Event_Staff'), async (req, res) => {
+  router.post('/scan', requireRole('SAO_Admin'), async (req, res) => {
     const { status, payload } = await processRfidScan({
       db,
       studentAdapter,
       eventId: req.body?.event_id,
       rfidUid: req.body?.rfid_uid,
       verifierUserId: req.user.user_id,
+    });
+    return res.status(status).json(payload);
+  });
+
+  router.post('/checkout', requireRole('SAO_Admin'), async (req, res) => {
+    const { status, payload } = await processRfidCheckout({
+      db,
+      studentAdapter,
+      eventId: req.body?.event_id,
+      rfidUid: req.body?.rfid_uid,
     });
     return res.status(status).json(payload);
   });

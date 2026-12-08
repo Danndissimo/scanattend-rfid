@@ -52,6 +52,17 @@ export const api = {
     return data as ScanResult;
   },
 
+  async publicStudentCheckout(eventId: number, rfidUid: string): Promise<ScanResult> {
+    const res = await fetch('/api/public/checkout', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ event_id: eventId, rfid_uid: rfidUid }),
+    });
+    const data = await res.json();
+    return data as ScanResult;
+  },
+
   login(email: string, password: string) {
     return request<{ user: User; system: AdapterInfo }>('/api/auth/login', {
       method: 'POST',
@@ -100,6 +111,17 @@ export const api = {
 
   async scanRfid(eventId: number, rfidUid: string): Promise<ScanResult> {
     const res = await fetch('/api/kiosk/scan', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ event_id: eventId, rfid_uid: rfidUid }),
+    });
+    const data = await res.json();
+    return data as ScanResult;
+  },
+
+  async checkoutRfid(eventId: number, rfidUid: string): Promise<ScanResult> {
+    const res = await fetch('/api/kiosk/checkout', {
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
@@ -188,5 +210,27 @@ export const api = {
     if (params.gender && params.gender !== 'ALL') qs.set('gender', params.gender);
     if (params.search?.trim()) qs.set('search', params.search.trim());
     return request<AnalyticsResponse>(`/api/analytics/events?${qs.toString()}`);
+  },
+
+  saveExcusedAbsence(payload: {
+    event_id: number;
+    student_id: string;
+    status: string;
+    reason: string;
+  }) {
+    return request<{ excuse: { excuse_id: number; status: string; reason: string } }>(
+      '/api/analytics/excuses',
+      {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      }
+    );
+  },
+
+  removeExcusedAbsence(eventId: number, studentId: string) {
+    return request<{ ok: boolean }>(
+      `/api/analytics/excuses/${eventId}/${encodeURIComponent(studentId)}`,
+      { method: 'DELETE' }
+    );
   },
 };

@@ -29,7 +29,7 @@ function extractCookieHeader(setCookie) {
 
 describe('ScanAttend RFID API & RBAC Verification', () => {
   let adminCookie = '';
-  let staffCookie = '';
+  let itCookie = '';
   let studentCookie = '';
 
   before(async () => {
@@ -63,14 +63,14 @@ describe('ScanAttend RFID API & RBAC Verification', () => {
     assert.equal(analytics.status, 401);
   });
 
-  it('authenticates SAO_Admin and Event_Staff and enforces RBAC', async () => {
-    const staffLogin = await apiFetch('/api/auth/login', {
+  it('authenticates SAO_Admin and IT_Department and enforces RBAC', async () => {
+    const itLogin = await apiFetch('/api/auth/login', {
       method: 'POST',
-      body: { email: 'event.staff@sscrm.edu.ph', password: 'EventStaff@2026' },
+      body: { email: 'it.dept@sscrm.edu.ph', password: 'ItDept@2026' },
     });
-    assert.equal(staffLogin.status, 200);
-    assert.equal(staffLogin.data.user.role, 'Event_Staff');
-    staffCookie = extractCookieHeader(staffLogin.setCookie);
+    assert.equal(itLogin.status, 200);
+    assert.equal(itLogin.data.user.role, 'IT_Department');
+    itCookie = extractCookieHeader(itLogin.setCookie);
 
     const adminLogin = await apiFetch('/api/auth/login', {
       method: 'POST',
@@ -80,10 +80,39 @@ describe('ScanAttend RFID API & RBAC Verification', () => {
     assert.equal(adminLogin.data.user.role, 'SAO_Admin');
     adminCookie = extractCookieHeader(adminLogin.setCookie);
 
-    // Event_Staff cannot create students, create events, or view SAO Analytics
-    const staffCreateStudent = await apiFetch('/api/students', {
+    // IT_Department cannot access events, kiosk, or SAO Analytics
+    const itEvents = await apiFetch('/api/events', { cookie: itCookie });
+    assert.equal(itEvents.status, 403);
+
+    const itCreateEvent = await apiFetch('/api/events', {
       method: 'POST',
-      cookie: staffCookie,
+      cookie: itCookie,
+      body: {
+        event_name: 'Unauthorized Event',
+        event_type: 'Seminar',
+        venue: 'Room 101',
+        event_date: '2026-12-10',
+        start_time: '09:00',
+        end_time: '11:00',
+      },
+    });
+    assert.equal(itCreateEvent.status, 403);
+
+    const itKiosk = await apiFetch('/api/kiosk/events/1/live', { cookie: itCookie });
+    assert.equal(itKiosk.status, 403);
+
+    const itAnalytics = await apiFetch('/api/analytics/events?eventIds=1', {
+      cookie: itCookie,
+    });
+    assert.equal(itAnalytics.status, 403);
+
+    // SAO_Admin cannot register students, UIDs, or student accounts
+    const adminListStudents = await apiFetch('/api/students', { cookie: adminCookie });
+    assert.equal(adminListStudents.status, 403);
+
+    const adminCreateStudent = await apiFetch('/api/students', {
+      method: 'POST',
+      cookie: adminCookie,
       body: {
         student_id: '2026-99999',
         rfid_uid: '0482999999',
@@ -93,18 +122,20 @@ describe('ScanAttend RFID API & RBAC Verification', () => {
         gender: 'Male',
       },
     });
-    assert.equal(staffCreateStudent.status, 403);
+    assert.equal(adminCreateStudent.status, 403);
 
-    const staffAnalytics = await apiFetch('/api/analytics/events?eventIds=1', {
-      cookie: staffCookie,
-    });
-    assert.equal(staffAnalytics.status, 403);
-  });
-
-  it('lets SAO provision student accounts and restricts students to their own attendance', async () => {
-    const account = await apiFetch('/api/students/2023-00103/account', {
+    const adminProvisionAccount = await apiFetch('/api/students/2023-00103/account', {
       method: 'PUT',
       cookie: adminCookie,
+      body: { email: 'blocked@sscrm.edu.ph', password: 'Password123!' },
+    });
+    assert.equal(adminProvisionAccount.status, 403);
+  });
+
+  it('lets IT_Department provision student accounts and restricts students to their own attendance', async () => {
+    const account = await apiFetch('/api/students/2023-00103/account', {
+      method: 'PUT',
+      cookie: itCookie,
       body: {
         email: 'student.demo@sscrm.edu.ph',
         password: 'Student@2026',
@@ -161,7 +192,7 @@ describe('ScanAttend RFID API & RBAC Verification', () => {
     // 1. Unregistered card -> Red Alert
     const unregistered = await apiFetch('/api/kiosk/scan', {
       method: 'POST',
-      cookie: staffCookie,
+      cookie: adminCookie,
       body: { event_id: 1, rfid_uid: '9999999999' },
     });
     assert.equal(unregistered.status, 404);
@@ -171,7 +202,7 @@ describe('ScanAttend RFID API & RBAC Verification', () => {
     // 2. Inactive student -> Red Alert
     const inactive = await apiFetch('/api/kiosk/scan', {
       method: 'POST',
-      cookie: staffCookie,
+      cookie: adminCookie,
       body: { event_id: 1, rfid_uid: '0482910305' },
     });
     assert.equal(inactive.status, 403);
@@ -181,21 +212,23 @@ describe('ScanAttend RFID API & RBAC Verification', () => {
     // 3. Valid unchecked-in student (Rapay, 4th Year BSIT) -> Green Success
     const validTap = await apiFetch('/api/kiosk/scan', {
       method: 'POST',
-      cookie: staffCookie,
+      cookie: adminCookie,
       body: { event_id: 1, rfid_uid: '0482910103' },
     });
     assert.equal(validTap.status, 201);
     assert.equal(validTap.data.outcome, 'SUCCESS');
     assert.equal(validTap.data.alertLevel, 'green');
     assert.equal(validTap.data.student.student_id, '2023-00103');
-    assert.equal(validTap.data.student.course, 'BSIT');
+    assert.equal(validTap.data.student.full_name, 'Rapay, Dann Anthony F.');
     assert.equal(validTap.data.student.year_level, 4);
     assert.ok(validTap.data.student.profile_photo_url);
+    assert.equal(validTap.data.student.rfid_uid, undefined);
+    assert.equal(validTap.data.rfid_uid, undefined);
 
     // 4. Duplicate tap on same event -> Amber Warning
     const dupTap = await apiFetch('/api/kiosk/scan', {
       method: 'POST',
-      cookie: staffCookie,
+      cookie: adminCookie,
       body: { event_id: 1, rfid_uid: '0482910103' },
     });
     assert.equal(dupTap.status, 409);
@@ -206,7 +239,7 @@ describe('ScanAttend RFID API & RBAC Verification', () => {
     // 5. Completed event blocks check-in
     const closedTap = await apiFetch('/api/kiosk/scan', {
       method: 'POST',
-      cookie: staffCookie,
+      cookie: adminCookie,
       body: { event_id: 2, rfid_uid: '0482910104' },
     });
     assert.equal(closedTap.status, 409);
@@ -216,7 +249,7 @@ describe('ScanAttend RFID API & RBAC Verification', () => {
   it('supports student CRUD, duplicate RFID rejection, and bulk CSV upsert', async () => {
     const dupUid = await apiFetch('/api/students', {
       method: 'POST',
-      cookie: adminCookie,
+      cookie: itCookie,
       body: {
         student_id: '2026-00888',
         rfid_uid: '0482910101', // already owned by 2023-00101
@@ -230,7 +263,7 @@ describe('ScanAttend RFID API & RBAC Verification', () => {
 
     const bulk = await apiFetch('/api/students/bulk-import', {
       method: 'POST',
-      cookie: adminCookie,
+      cookie: itCookie,
       body: {
         records: [
           {
@@ -340,5 +373,85 @@ describe('ScanAttend RFID API & RBAC Verification', () => {
     assert.equal(analytics.status, 200);
     assert.equal(analytics.data.summary.totalAttendees, 1);
     assert.equal(analytics.data.attendees[0].student_id, '2023-00104');
+
+    // Check-out fails if student has not checked in to this event
+    const notCheckedIn = await apiFetch('/api/public/checkout', {
+      method: 'POST',
+      body: { event_id: newEventId, rfid_uid: '0482910103' },
+    });
+    assert.equal(notCheckedIn.status, 404);
+    assert.equal(notCheckedIn.data.outcome, 'NOT_CHECKED_IN');
+
+    // Student checks out on the standalone check-out station
+    const checkout = await apiFetch('/api/public/checkout', {
+      method: 'POST',
+      body: { event_id: newEventId, rfid_uid: '0482910104' },
+    });
+    assert.equal(checkout.status, 200);
+    assert.equal(checkout.data.outcome, 'CHECKOUT_SUCCESS');
+    assert.equal(checkout.data.alertLevel, 'green');
+    assert.equal(checkout.data.student.student_id, '2023-00104');
+    assert.equal(checkout.data.student.full_name, 'Tulabing, Jhon Raven M.');
+    assert.equal(checkout.data.student.year_level, 4);
+    assert.equal(checkout.data.student.rfid_uid, undefined);
+    assert.ok(checkout.data.time_out);
+
+    // Duplicate check-out tap is blocked
+    const dupCheckout = await apiFetch('/api/public/checkout', {
+      method: 'POST',
+      body: { event_id: newEventId, rfid_uid: '0482910104' },
+    });
+    assert.equal(dupCheckout.status, 409);
+    assert.equal(dupCheckout.data.outcome, 'ALREADY_CHECKED_OUT');
+  });
+
+  it('allows SAO_Admin to mark absent students as Excused with formal reason and reflects in Student Portal', async () => {
+    // Non-SAO roles cannot mark excused absences
+    const itAttempt = await apiFetch('/api/analytics/excuses', {
+      method: 'PUT',
+      cookie: itCookie,
+      body: {
+        event_id: 2,
+        student_id: '2023-00103',
+        status: 'Excused',
+        reason: 'Medical certificate submitted',
+      },
+    });
+    assert.equal(itAttempt.status, 403);
+
+    // SAO_Admin marks 2023-00103 as Excused for completed Event 2
+    const saveExcuse = await apiFetch('/api/analytics/excuses', {
+      method: 'PUT',
+      cookie: adminCookie,
+      body: {
+        event_id: 2,
+        student_id: '2023-00103',
+        status: 'Excused — Medical',
+        reason: 'Submitted signed excuse letter with medical certificate.',
+      },
+    });
+    assert.equal(saveExcuse.status, 200);
+    assert.equal(saveExcuse.data.excuse.status, 'Excused — Medical');
+
+    // Reflected in SAO Analytics absentStudents
+    const analytics = await apiFetch('/api/analytics/events?eventIds=2', { cookie: adminCookie });
+    assert.equal(analytics.status, 200);
+    const excusedStudent = analytics.data.absentStudents.find((s) => s.student_id === '2023-00103');
+    assert.ok(excusedStudent);
+    assert.equal(excusedStudent.excuse_status, 'Excused — Medical');
+
+    // Reflected in Student Portal (absences reduced from 1 to 0)
+    const studentPortal = await apiFetch('/api/student/attendance', { cookie: studentCookie });
+    assert.equal(studentPortal.status, 200);
+    const event2Row = studentPortal.data.events.find((e) => e.event_id === 2);
+    assert.equal(event2Row.attendance_status, 'Excused');
+    assert.equal(studentPortal.data.summary.absences, 0);
+
+    // SAO_Admin can remove the excuse to revert to Absent
+    const delExcuse = await apiFetch('/api/analytics/excuses/2/2023-00103', {
+      method: 'DELETE',
+      cookie: adminCookie,
+    });
+    assert.equal(delExcuse.status, 200);
   });
 });

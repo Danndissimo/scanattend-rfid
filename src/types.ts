@@ -1,4 +1,4 @@
-export type UserRole = 'SAO_Admin' | 'Event_Staff' | 'Student';
+export type UserRole = 'SAO_Admin' | 'IT_Department' | 'Student';
 
 export interface User {
   user_id: number | null;
@@ -18,8 +18,10 @@ export interface StudentAttendanceEvent {
   end_time: string;
   status: EventStatus;
   target_audience: string;
-  attendance_status: 'Present' | 'Absent' | 'Upcoming' | 'In Progress' | 'Not Applicable';
+  attendance_status: 'Present' | 'Excused' | 'Absent' | 'Upcoming' | 'In Progress' | 'Not Applicable';
   time_in: string | null;
+  excuse_status?: string | null;
+  excuse_reason?: string | null;
   eligible: boolean;
 }
 
@@ -84,6 +86,7 @@ export interface AttendanceLog {
   student_id: string;
   rfid_uid: string;
   time_in: string;
+  time_out?: string | null;
   full_name: string;
   course: string;
   year_level: number;
@@ -100,6 +103,9 @@ export interface ScanResult {
   outcome:
     | 'SUCCESS'
     | 'DUPLICATE'
+    | 'CHECKOUT_SUCCESS'
+    | 'ALREADY_CHECKED_OUT'
+    | 'NOT_CHECKED_IN'
     | 'UNREGISTERED'
     | 'INACTIVE'
     | 'EVENT_CLOSED'
@@ -108,18 +114,20 @@ export interface ScanResult {
     | 'INVALID_REQUEST';
   alertLevel: 'green' | 'amber' | 'red';
   message: string;
-  rfid_uid?: string;
   log_id?: number;
   time_in?: string;
+  time_out?: string;
   event_name?: string;
   totalAttendees?: number;
-  student?: Student;
+  totalCheckedOut?: number;
+  student?: Pick<Student, 'student_id' | 'full_name' | 'year_level' | 'profile_photo_url'>;
 }
 
 export interface AnalyticsSummary {
   totalAttendees: number;
   unfilteredAttendees: number;
   activeStudentsTotal: number;
+  excusedCount?: number;
   turnoutRatePct: number;
   genderBreakdown: {
     Male: { count: number; pct: number };
@@ -155,6 +163,22 @@ export interface EventComparisonItem {
   other: number;
 }
 
+export interface AbsentStudentRecord {
+  event_id: number;
+  event_name: string;
+  event_date: string;
+  student_id: string;
+  full_name: string;
+  course: string;
+  year_level: number;
+  gender: Gender;
+  profile_photo_url: string;
+  excuse_id?: number | null;
+  excuse_status?: string | null;
+  excuse_reason?: string | null;
+  approved_by_name?: string | null;
+}
+
 export interface AnalyticsResponse {
   selectedEvents: EventRecord[];
   summary: AnalyticsSummary;
@@ -162,4 +186,5 @@ export interface AnalyticsResponse {
   timeline15Min: TimelineBucket[];
   eventComparison: EventComparisonItem[];
   attendees: AttendanceLog[];
+  absentStudents: AbsentStudentRecord[];
 }

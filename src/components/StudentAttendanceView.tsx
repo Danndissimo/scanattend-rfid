@@ -20,6 +20,7 @@ function formatEventDate(date: string): string {
 
 function statusStyle(status: string): string {
   if (status === 'Present') return 'bg-[#DFF6DD] text-[#107C10]';
+  if (status === 'Excused') return 'bg-[#E8F4FD] text-[#005A9E]';
   if (status === 'Absent') return 'bg-[#FDE7E9] text-[#A4262C]';
   if (status === 'In Progress') return 'bg-[#FFF4CE] text-[#7A4B00]';
   return 'bg-[#F5ECD8] text-[#6B5B5E]';
@@ -172,8 +173,11 @@ export function StudentAttendanceView({ user, onLogout }: StudentAttendanceViewP
                           </td>
                           <td className="px-4 py-3">
                             <span className={`inline-flex rounded-[3px] px-2 py-1 text-[10px] font-bold ${statusStyle(event.attendance_status)}`}>
-                              {event.attendance_status}
+                              {event.excuse_status || event.attendance_status}
                             </span>
+                            {event.excuse_reason && (
+                              <p className="mt-1 text-[11px] text-[#005A9E]">{event.excuse_reason}</p>
+                            )}
                           </td>
                           <td className="px-4 py-3 font-mono text-[#4A383B]">
                             {event.time_in
