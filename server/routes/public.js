@@ -1,5 +1,10 @@
 import { Router } from 'express';
-import { processRfidCheckout, processRfidScan } from '../services/scanService.js';
+import {
+  getEventScheduleInfo,
+  processRfidCheckout,
+  processRfidScan,
+  processScheduledScan,
+} from '../services/scanService.js';
 
 export function createPublicRouter(db, studentAdapter) {
   const router = Router();
@@ -26,7 +31,29 @@ export function createPublicRouter(db, studentAdapter) {
        ORDER BY e.event_date DESC, e.event_id DESC`
     );
 
-    return res.json({ events });
+    const enrichedEvents = events.map((ev) => {
+      const schedule = getEventScheduleInfo(ev);
+      return {
+        ...ev,
+        autoScanMode: schedule.autoScanMode,
+        checkoutWindowStart: schedule.checkoutWindowStart,
+      };
+    });
+
+    return res.json({ events: enrichedEvents });
+  });
+
+  // Schedule-aware unified scan endpoint (resolves auto check-in/out or honors overrideMode)
+  router.post('/scan', async (req, res) => {
+    const { status, payload } = await processScheduledScan({
+      db,
+      studentAdapter,
+      eventId: req.body?.eventId ?? req.body?.event_id,
+      rfidUid: req.body?.rfidUid ?? req.body?.rfid_uid,
+      verifiedBy: req.user?.user_id ?? null,
+      overrideMode: req.body?.overrideMode ?? req.body?.override_mode ?? 'auto',
+    });
+    return res.status(status).json(payload);
   });
 
   // Direct student RFID self-check-in endpoint writing directly to attendance_logs

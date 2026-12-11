@@ -9,7 +9,10 @@ import {
   SEED_STUDENTS,
   SEED_EVENTS,
   SEED_ATTENDANCE_LOGS,
+  DEFAULT_STUDENT_PASSWORD,
+  buildStudentUsername,
 } from './seedData.js';
+import { hashPassword } from './security.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_SQLITE_PATH = path.resolve(__dirname, '../data/scanattend_rfid.db');
@@ -227,19 +230,46 @@ function seedSqliteIfEmpty(sqliteDb) {
 
 function seedSqliteDemoStudentAccounts(sqliteDb) {
   if (process.env.NODE_ENV === 'production') return;
-  const accountCount = sqliteDb.prepare('SELECT COUNT(*) AS cnt FROM student_accounts').get().cnt;
-  if (accountCount > 0) return;
 
-  const sampleStudent = sqliteDb
-    .prepare('SELECT student_id FROM students WHERE student_id = ? AND full_name = ?')
-    .get('2023-00103', 'Rapay, Dann Anthony F.');
-  if (!sampleStudent) return;
+  // Replace legacy student.demo email with generated username format if still present
+  sqliteDb
+    .prepare("DELETE FROM student_accounts WHERE LOWER(email) = 'student.demo@sscrm.edu.ph'")
+    .run();
 
+  const existingAccounts = sqliteDb
+    .prepare('SELECT student_id, email FROM student_accounts')
+    .all();
+  const existingByStudentId = new Set(existingAccounts.map((a) => a.student_id));
+  const usedUsernames = new Set(existingAccounts.map((a) => String(a.email).toLowerCase()));
+
+  const users = sqliteDb.prepare('SELECT email FROM users').all();
+  for (const u of users) {
+    usedUsernames.add(String(u.email).toLowerCase());
+    usedUsernames.add(String(u.email).split('@')[0].toLowerCase());
+  }
+
+  const allStudents = sqliteDb
+    .prepare('SELECT student_id, full_name FROM students ORDER BY rowid ASC')
+    .all();
+
+  const missingStudents = allStudents.filter((s) => !existingByStudentId.has(s.student_id));
+  if (missingStudents.length === 0) return;
+
+  const defaultHash = hashPassword(DEFAULT_STUDENT_PASSWORD);
   const insertAccount = sqliteDb.prepare(
     'INSERT OR IGNORE INTO student_accounts (student_id, email, password_hash) VALUES (?, ?, ?)'
   );
-  for (const account of SEED_STUDENT_ACCOUNTS) {
-    insertAccount.run(account.student_id, account.email, account.password_hash);
+
+  for (const student of missingStudents) {
+    const base = buildStudentUsername(student.full_name);
+    let candidate = base;
+    let suffix = 2;
+    while (usedUsernames.has(candidate)) {
+      candidate = `${base}${suffix}`;
+      suffix += 1;
+    }
+    usedUsernames.add(candidate);
+    insertAccount.run(student.student_id, candidate, defaultHash);
   }
 }
 

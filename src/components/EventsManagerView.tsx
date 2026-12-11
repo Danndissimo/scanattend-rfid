@@ -203,7 +203,7 @@ export function EventsManagerView({
               className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#6E0D25] bg-[#FFF9DB] hover:bg-[#FEF5C7] px-3 py-1 text-xs font-semibold text-[#6E0D25] cursor-pointer"
             >
               <ExternalLink className="h-3.5 w-3.5" />
-              Open Student Check-In (/checkin)
+              Open Smart Tap Station (/station)
             </button>
           )}
           <span className="text-xs font-medium text-[#6B5B5E]">

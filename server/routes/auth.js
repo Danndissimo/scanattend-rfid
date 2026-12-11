@@ -9,21 +9,27 @@ export function createAuthRouter(db, studentAdapter) {
   const router = Router();
 
   router.post('/login', async (req, res) => {
-    const email = String(req.body?.email || '').trim().toLowerCase();
+    const identifier = String(req.body?.username ?? req.body?.email ?? '')
+      .trim()
+      .toLowerCase();
     const password = String(req.body?.password || '');
 
-    if (!email || !password) {
-      return res.status(400).json({ error: 'Email and password are required.' });
+    if (!identifier || !password) {
+      return res.status(400).json({ error: 'Username and password are required.' });
     }
 
-    const user = await db.queryOne(
-      'SELECT user_id, full_name, email, password_hash, role FROM users WHERE LOWER(email) = ?',
-      [email]
+    const staffUsers = await db.query(
+      'SELECT user_id, full_name, email, password_hash, role FROM users'
     );
+    const user = staffUsers.find((u) => {
+      const fullEmail = String(u.email || '').toLowerCase();
+      const emailUser = fullEmail.split('@')[0];
+      return fullEmail === identifier || emailUser === identifier;
+    });
 
     if (user) {
       if (!verifyPassword(password, user.password_hash)) {
-        return res.status(401).json({ error: 'Invalid SSC-R email or password.' });
+        return res.status(401).json({ error: 'Invalid username or password.' });
       }
 
       const token = signSessionToken(user);
@@ -45,12 +51,22 @@ export function createAuthRouter(db, studentAdapter) {
       });
     }
 
-    const account = await db.queryOne(
+    let account = await db.queryOne(
       'SELECT student_id, email, password_hash FROM student_accounts WHERE LOWER(email) = ?',
-      [email]
+      [identifier]
     );
+    if (!account && !identifier.includes('@')) {
+      const allAccounts = await db.query(
+        'SELECT student_id, email, password_hash FROM student_accounts'
+      );
+      account =
+        allAccounts.find(
+          (a) => String(a.email || '').split('@')[0].toLowerCase() === identifier
+        ) || null;
+    }
+
     if (!account || !verifyPassword(password, account.password_hash)) {
-      return res.status(401).json({ error: 'Invalid SSC-R email or password.' });
+      return res.status(401).json({ error: 'Invalid username or password.' });
     }
 
     const student = await studentAdapter.findByStudentId(account.student_id);

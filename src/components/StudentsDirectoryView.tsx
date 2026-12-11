@@ -15,12 +15,19 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../api';
-import type { AdapterInfo, Gender, Student, StudentStatus } from '../types';
+import type { AdapterInfo, Gender, Student, StudentStatus, UserRole } from '../types';
 import { downloadStudentCsvTemplate, parseCsvRecords } from '../utils/exports';
 
 const COURSES = ['BSIT', 'BSCS', 'BSBA', 'BSHM', 'BSA'];
 
-export function StudentsDirectoryView({ globalSearch = '' }: { globalSearch?: string }) {
+export function StudentsDirectoryView({
+  globalSearch = '',
+  userRole = 'SAO_Admin',
+}: {
+  globalSearch?: string;
+  userRole?: UserRole;
+}) {
+  const isItDept = userRole === 'IT_Department';
   const [students, setStudents] = useState<Student[]>([]);
   const [adapter, setAdapter] = useState<AdapterInfo | null>(null);
   const [loading, setLoading] = useState(true);
@@ -277,26 +284,37 @@ export function StudentsDirectoryView({ globalSearch = '' }: { globalSearch?: st
                 className="inline-flex items-center gap-1.5 rounded-[4px] hover:bg-[#F5ECD8] px-2.5 py-1.5 text-xs font-medium text-[#2B1D1E] cursor-pointer"
               >
                 <Edit3 className="h-3.5 w-3.5 text-[#6E0D25]" />
-                Edit
+                {isItDept ? 'Edit' : 'Assign RFID UID'}
               </button>
-              <button
-                type="button"
-                onClick={() => handleDeleteStudent(selectedStudent)}
-                className="inline-flex items-center gap-1.5 rounded-[4px] hover:bg-[#FDE7E9] px-2.5 py-1.5 text-xs font-medium text-[#A4262C] cursor-pointer"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                Delete
-              </button>
+              {isItDept && (
+                <button
+                  type="button"
+                  onClick={() => handleDeleteStudent(selectedStudent)}
+                  className="inline-flex items-center gap-1.5 rounded-[4px] hover:bg-[#FDE7E9] px-2.5 py-1.5 text-xs font-medium text-[#A4262C] cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Delete
+                </button>
+              )}
             </>
           )}
         </div>
 
         <div className="flex items-center gap-1.5 rounded-[4px] bg-[#FFF9DB] px-2.5 py-1 text-[11px] font-semibold text-[#6E0D25]">
-          <Database className="h-3.5 w-3.5" />
-          <span>
-            {adapter?.source === 'registrar_api' ? 'Registrar API Adapter' : 'Local Student DB'} (
-            {adapter?.driver?.toUpperCase() || 'SQL'})
-          </span>
+          {isItDept ? (
+            <>
+              <Database className="h-3.5 w-3.5" />
+              <span>
+                {adapter?.source === 'registrar_api' ? 'Registrar API Adapter' : 'Local Student DB'} (
+                {adapter?.driver?.toUpperCase() || 'SQL'})
+              </span>
+            </>
+          ) : (
+            <>
+              <CreditCard className="h-3.5 w-3.5" />
+              <span>SAO RFID UID Assignment</span>
+            </>
+          )}
         </div>
       </div>
 
@@ -438,21 +456,23 @@ export function StudentsDirectoryView({ globalSearch = '' }: { globalSearch?: st
                     className="h-24 w-24 rounded-full object-cover border-4 border-white shadow-sm bg-[#FFFDF8]"
                   />
                   <div className="flex items-center gap-2 pb-1">
-                    <button
-                      type="button"
-                      onClick={() => openAccountModal(selectedStudent)}
-                      className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#E5DAC3] hover:bg-[#F5ECD8] px-3 py-1.5 text-xs font-semibold text-[#2B1D1E] cursor-pointer"
-                    >
-                      <KeyRound className="h-3.5 w-3.5 text-[#6E0D25]" />
-                      Student Login
-                    </button>
+                    {isItDept && (
+                      <button
+                        type="button"
+                        onClick={() => openAccountModal(selectedStudent)}
+                        className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#E5DAC3] hover:bg-[#F5ECD8] px-3 py-1.5 text-xs font-semibold text-[#2B1D1E] cursor-pointer"
+                      >
+                        <KeyRound className="h-3.5 w-3.5 text-[#6E0D25]" />
+                        Student Login
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => openEditModal(selectedStudent)}
                       className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#E5DAC3] hover:bg-[#F5ECD8] px-3 py-1.5 text-xs font-semibold text-[#2B1D1E] cursor-pointer"
                     >
                       <Edit3 className="h-3.5 w-3.5 text-[#6E0D25]" />
-                      Edit &amp; Rebind RFID
+                      {isItDept ? 'Edit Student Record' : 'Assign / Rebind RFID'}
                     </button>
                   </div>
                 </div>
@@ -710,20 +730,20 @@ export function StudentsDirectoryView({ globalSearch = '' }: { globalSearch?: st
             </div>
             <form onSubmit={handleSaveAccount} className="p-5 space-y-3.5">
               <p className="text-xs text-[#6B5B5E]">
-                Set the student’s sign-in email and a temporary password of at least 10 characters.
+                Set the student’s sign-in username and a temporary password of at least 10 characters.
               </p>
               <div>
                 <label className="block text-xs font-semibold text-[#4A383B] mb-1">
-                  Institutional Email
+                  Username
                 </label>
                 <input
-                  type="email"
+                  type="text"
                   required
                   maxLength={150}
                   value={accountEmail}
                   onChange={(e) => setAccountEmail(e.target.value)}
                   disabled={accountLoading}
-                  placeholder="student@sscrm.edu.ph"
+                  placeholder="jr.tulabing"
                   className="w-full rounded-[4px] border border-[#D4C3A3] px-3 py-1.5 text-sm disabled:bg-[#F5ECD8]"
                 />
               </div>

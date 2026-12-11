@@ -10,7 +10,7 @@ export function createStudentsRouter(studentAdapter, db) {
     return res.json(studentAdapter.getAdapterInfo());
   });
 
-  router.get('/', requireRole('IT_Department'), async (req, res) => {
+  router.get('/', requireRole('SAO_Admin', 'IT_Department'), async (req, res) => {
     const students = await studentAdapter.listStudents({
       course: req.query.course,
       year_level: req.query.year_level,
@@ -41,25 +41,33 @@ export function createStudentsRouter(studentAdapter, db) {
     const student = await studentAdapter.findByStudentId(studentId);
     if (!student) return res.status(404).json({ error: 'Student not found.' });
 
-    const email = String(req.body?.email || '').trim().toLowerCase();
+    const email = String(req.body?.username ?? req.body?.email ?? '')
+      .trim()
+      .toLowerCase();
     const password = String(req.body?.password || '');
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 150) {
-      return res.status(400).json({ error: 'Provide a valid student email address.' });
+    if (
+      !/^[a-z0-9._-]+(@[a-z0-9.-]+\.[a-z]{2,})?$/.test(email) ||
+      email.length < 3 ||
+      email.length > 150
+    ) {
+      return res.status(400).json({ error: 'Provide a valid student username.' });
     }
     if (password.length < 10) {
       return res.status(400).json({ error: 'Temporary password must be at least 10 characters.' });
     }
 
-    const existingUser = await db.queryOne(
-      'SELECT user_id FROM users WHERE LOWER(email) = ?',
-      [email]
-    );
+    const staffUsers = await db.query('SELECT user_id, email FROM users');
+    const identifierPrefix = email.split('@')[0];
+    const existingUser = staffUsers.find((u) => {
+      const uEmail = String(u.email || '').toLowerCase();
+      return uEmail === email || uEmail.split('@')[0] === identifierPrefix;
+    });
     const existingAccount = await db.queryOne(
       'SELECT student_id FROM student_accounts WHERE LOWER(email) = ?',
       [email]
     );
     if (existingUser || (existingAccount && existingAccount.student_id !== studentId)) {
-      return res.status(409).json({ error: 'That email address is already assigned to an account.' });
+      return res.status(409).json({ error: 'That username is already assigned to an account.' });
     }
 
     const currentAccount = await db.queryOne(
@@ -89,7 +97,7 @@ export function createStudentsRouter(studentAdapter, db) {
     return res.json({ account: { email } });
   });
 
-  router.post('/', requireRole('IT_Department'), async (req, res) => {
+  router.post('/', requireRole('SAO_Admin', 'IT_Department'), async (req, res) => {
     const {
       student_id,
       rfid_uid,
@@ -140,7 +148,7 @@ export function createStudentsRouter(studentAdapter, db) {
     }
   });
 
-  router.put('/:studentId', requireRole('IT_Department'), async (req, res) => {
+  router.put('/:studentId', requireRole('SAO_Admin', 'IT_Department'), async (req, res) => {
     const studentId = decodeURIComponent(req.params.studentId);
     const patch = { ...req.body };
 
@@ -180,7 +188,7 @@ export function createStudentsRouter(studentAdapter, db) {
     return res.json({ ok: true });
   });
 
-  router.post('/bulk-import', requireRole('IT_Department'), async (req, res) => {
+  router.post('/bulk-import', requireRole('SAO_Admin', 'IT_Department'), async (req, res) => {
     const records = Array.isArray(req.body?.records) ? req.body.records : null;
     if (!records || records.length === 0) {
       return res.status(400).json({

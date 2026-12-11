@@ -2,6 +2,7 @@ import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createDatabase } from '../server/db.js';
 import { createApp } from '../server/app.js';
+import { resolveEventScanMode } from '../server/services/scanService.js';
 
 let db;
 let server;
@@ -106,23 +107,27 @@ describe('ScanAttend RFID API & RBAC Verification', () => {
     });
     assert.equal(itAnalytics.status, 403);
 
-    // SAO_Admin cannot register students, UIDs, or student accounts
+    // SAO_Admin can view students and assign RFID UIDs, but cannot access technical IT endpoints
     const adminListStudents = await apiFetch('/api/students', { cookie: adminCookie });
-    assert.equal(adminListStudents.status, 403);
+    assert.equal(adminListStudents.status, 200);
 
-    const adminCreateStudent = await apiFetch('/api/students', {
-      method: 'POST',
+    const adminUpdateRfid = await apiFetch('/api/students/2023-00103', {
+      method: 'PUT',
       cookie: adminCookie,
-      body: {
-        student_id: '2026-99999',
-        rfid_uid: '0482999999',
-        full_name: 'Test, User',
-        course: 'BSIT',
-        year_level: 1,
-        gender: 'Male',
-      },
+      body: { rfid_uid: '0482910103' },
     });
-    assert.equal(adminCreateStudent.status, 403);
+    assert.equal(adminUpdateRfid.status, 200);
+
+    const adminAdapterStatus = await apiFetch('/api/students/adapter-status', {
+      cookie: adminCookie,
+    });
+    assert.equal(adminAdapterStatus.status, 403);
+
+    const adminDeleteStudent = await apiFetch('/api/students/2023-00103', {
+      method: 'DELETE',
+      cookie: adminCookie,
+    });
+    assert.equal(adminDeleteStudent.status, 403);
 
     const adminProvisionAccount = await apiFetch('/api/students/2023-00103/account', {
       method: 'PUT',
@@ -133,16 +138,40 @@ describe('ScanAttend RFID API & RBAC Verification', () => {
   });
 
   it('lets IT_Department provision student accounts and restricts students to their own attendance', async () => {
+    // Administrators can sign in using their email username without the @ domain
+    const saoUsernameLogin = await apiFetch('/api/auth/login', {
+      method: 'POST',
+      body: { username: 'sao.admin', password: 'SaoAdmin@2026' },
+    });
+    assert.equal(saoUsernameLogin.status, 200);
+    assert.equal(saoUsernameLogin.data.user.role, 'SAO_Admin');
+
+    const itUsernameLogin = await apiFetch('/api/auth/login', {
+      method: 'POST',
+      body: { username: 'it.dept', password: 'ItDept@2026' },
+    });
+    assert.equal(itUsernameLogin.status, 200);
+    assert.equal(itUsernameLogin.data.user.role, 'IT_Department');
+
+    // Seeded students (including jr.tulabing) have accounts with default password 'welcome2baste'
+    const jrLogin = await apiFetch('/api/auth/login', {
+      method: 'POST',
+      body: { username: 'jr.tulabing', password: 'welcome2baste' },
+    });
+    assert.equal(jrLogin.status, 200);
+    assert.equal(jrLogin.data.user.role, 'Student');
+    assert.equal(jrLogin.data.user.student_id, '2023-00104');
+
     const account = await apiFetch('/api/students/2023-00103/account', {
       method: 'PUT',
       cookie: itCookie,
       body: {
-        email: 'student.demo@sscrm.edu.ph',
+        username: 'da.rapay',
         password: 'Student@2026',
       },
     });
     assert.equal(account.status, 200);
-    assert.equal(account.data.account.email, 'student.demo@sscrm.edu.ph');
+    assert.equal(account.data.account.email, 'da.rapay');
 
     const audienceUpdate = await apiFetch('/api/events/2', {
       method: 'PUT',
@@ -153,7 +182,7 @@ describe('ScanAttend RFID API & RBAC Verification', () => {
 
     const studentLogin = await apiFetch('/api/auth/login', {
       method: 'POST',
-      body: { email: 'student.demo@sscrm.edu.ph', password: 'Student@2026' },
+      body: { username: 'da.rapay', password: 'Student@2026' },
     });
     assert.equal(studentLogin.status, 200);
     assert.equal(studentLogin.data.user.role, 'Student');
@@ -213,9 +242,11 @@ describe('ScanAttend RFID API & RBAC Verification', () => {
     const validTap = await apiFetch('/api/kiosk/scan', {
       method: 'POST',
       cookie: adminCookie,
-      body: { event_id: 1, rfid_uid: '0482910103' },
+      body: { event_id: 1, rfid_uid: '0482910103', overrideMode: 'checkin' },
     });
     assert.equal(validTap.status, 201);
+    assert.equal(validTap.data.action, 'CHECKED_IN');
+    assert.equal(validTap.data.resolvedMode, 'checkin');
     assert.equal(validTap.data.outcome, 'SUCCESS');
     assert.equal(validTap.data.alertLevel, 'green');
     assert.equal(validTap.data.student.student_id, '2023-00103');
@@ -229,7 +260,7 @@ describe('ScanAttend RFID API & RBAC Verification', () => {
     const dupTap = await apiFetch('/api/kiosk/scan', {
       method: 'POST',
       cookie: adminCookie,
-      body: { event_id: 1, rfid_uid: '0482910103' },
+      body: { event_id: 1, rfid_uid: '0482910103', overrideMode: 'checkin' },
     });
     assert.equal(dupTap.status, 409);
     assert.equal(dupTap.data.outcome, 'DUPLICATE');
@@ -403,6 +434,100 @@ describe('ScanAttend RFID API & RBAC Verification', () => {
     });
     assert.equal(dupCheckout.status, 409);
     assert.equal(dupCheckout.data.outcome, 'ALREADY_CHECKED_OUT');
+
+    // Schedule-aware scan resolution tests (resolveEventScanMode + /api/public/scan + /api/kiosk/state)
+    const scheduleEvent = {
+      event_date: '2099-05-15',
+      start_time: '09:00:00',
+      end_time: '15:00:00',
+    };
+    assert.equal(
+      resolveEventScanMode(scheduleEvent, {
+        now: new Date('2099-05-15T14:29:00+08:00'),
+      }),
+      'checkin'
+    );
+    assert.equal(
+      resolveEventScanMode(scheduleEvent, {
+        now: new Date('2099-05-15T14:30:00+08:00'),
+      }),
+      'checkout'
+    );
+    assert.equal(
+      resolveEventScanMode(scheduleEvent, {
+        now: new Date('2099-05-15T14:45:00+08:00'),
+        overrideMode: 'checkin',
+      }),
+      'checkin'
+    );
+
+    const futureEventRes = await apiFetch('/api/events', {
+      method: 'POST',
+      cookie: adminCookie,
+      body: {
+        event_name: 'Schedule-Aware Future Event',
+        event_type: 'Assembly',
+        venue: 'Main Auditorium',
+        event_date: '2099-05-15',
+        start_time: '09:00:00',
+        end_time: '15:00:00',
+        status: 'Ongoing',
+      },
+    });
+    assert.equal(futureEventRes.status, 201);
+    const futureEventId = futureEventRes.data.event.event_id;
+
+    const pubEventsWithSchedule = await apiFetch('/api/public/events');
+    assert.equal(pubEventsWithSchedule.status, 200);
+    const matchedPubEvent = pubEventsWithSchedule.data.events.find(
+      (e) => e.event_id === futureEventId
+    );
+    assert.equal(matchedPubEvent.autoScanMode, 'checkin');
+    assert.ok(matchedPubEvent.checkoutWindowStart);
+
+    const kioskStateRes = await apiFetch(`/api/kiosk/state?eventId=${futureEventId}`, {
+      cookie: adminCookie,
+    });
+    assert.equal(kioskStateRes.status, 200);
+    assert.equal(kioskStateRes.data.autoScanMode, 'checkin');
+    assert.ok(kioskStateRes.data.checkoutWindowStart);
+
+    // Auto mode resolves to checkin for future event
+    const scheduledIn = await apiFetch('/api/public/scan', {
+      method: 'POST',
+      body: { eventId: futureEventId, rfidUid: '0482910103', overrideMode: 'auto' },
+    });
+    assert.equal(scheduledIn.status, 201);
+    assert.equal(scheduledIn.data.action, 'CHECKED_IN');
+    assert.equal(scheduledIn.data.resolvedMode, 'checkin');
+    assert.equal(scheduledIn.data.student.course, 'BSIT');
+    assert.ok(scheduledIn.data.record?.time_in);
+
+    // Duplicate check-in is blocked with 409 DUPLICATE
+    const scheduledDupIn = await apiFetch('/api/public/scan', {
+      method: 'POST',
+      body: { eventId: futureEventId, rfidUid: '0482910103', overrideMode: 'auto' },
+    });
+    assert.equal(scheduledDupIn.status, 409);
+    assert.equal(scheduledDupIn.data.outcome, 'DUPLICATE');
+
+    // Manual overrideMode: 'checkout' checks the student out
+    const scheduledOut = await apiFetch('/api/public/scan', {
+      method: 'POST',
+      body: { eventId: futureEventId, rfidUid: '0482910103', overrideMode: 'checkout' },
+    });
+    assert.equal(scheduledOut.status, 200);
+    assert.equal(scheduledOut.data.action, 'CHECKED_OUT');
+    assert.equal(scheduledOut.data.resolvedMode, 'checkout');
+    assert.ok(scheduledOut.data.record?.time_out);
+
+    // Duplicate check-out is blocked with 409 ALREADY_CHECKED_OUT
+    const scheduledDupOut = await apiFetch('/api/public/scan', {
+      method: 'POST',
+      body: { eventId: futureEventId, rfidUid: '0482910103', overrideMode: 'checkout' },
+    });
+    assert.equal(scheduledDupOut.status, 409);
+    assert.equal(scheduledDupOut.data.outcome, 'ALREADY_CHECKED_OUT');
   });
 
   it('allows SAO_Admin to mark absent students as Excused with formal reason and reflects in Student Portal', async () => {

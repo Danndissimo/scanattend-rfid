@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { ArrowRight, Lock, Mail, Radio, ShieldCheck, UserCheck } from 'lucide-react';
+import { ArrowRight, Lock, Radio, ShieldCheck, User as UserIcon, UserCheck } from 'lucide-react';
 import { api } from '../api';
 import type { AdapterInfo, User } from '../types';
 import { BrandCrest } from './BrandCrest';
@@ -10,7 +10,7 @@ interface LoginViewProps {
 }
 
 export function LoginView({ onSuccess, onOpenStudentStation }: LoginViewProps) {
-  const [email, setEmail] = useState('sao.admin@sscrm.edu.ph');
+  const [username, setUsername] = useState('sao.admin');
   const [password, setPassword] = useState('SaoAdmin@2026');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -20,7 +20,7 @@ export function LoginView({ onSuccess, onOpenStudentStation }: LoginViewProps) {
     setError('');
     setLoading(true);
     try {
-      const res = await api.login(email, password);
+      const res = await api.login(username, password);
       onSuccess(res.user, res.system);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to sign in.');
@@ -29,8 +29,8 @@ export function LoginView({ onSuccess, onOpenStudentStation }: LoginViewProps) {
     }
   }
 
-  function fillDemo(demoEmail: string, demoPass: string) {
-    setEmail(demoEmail);
+  function fillDemo(demoUsername: string, demoPass: string) {
+    setUsername(demoUsername);
     setPassword(demoPass);
     setError('');
   }
@@ -53,7 +53,7 @@ export function LoginView({ onSuccess, onOpenStudentStation }: LoginViewProps) {
           className="inline-flex items-center gap-1.5 rounded-[4px] bg-[#FEF5C7] hover:bg-[#FDE68A] px-3.5 py-1.5 text-xs font-bold text-[#6E0D25] shadow-xs transition cursor-pointer"
         >
           <Radio className="h-3.5 w-3.5" />
-          Student RFID Check-In
+          Smart Tap Station
           <ArrowRight className="h-3.5 w-3.5" />
         </button>
       </header>
@@ -83,7 +83,7 @@ export function LoginView({ onSuccess, onOpenStudentStation }: LoginViewProps) {
                   Attending an event right now?
                 </p>
                 <p className="text-[11px] text-[#5C4726]">
-                  Students can check in directly without signing in.
+                  Students can check in or check out directly without signing in.
                 </p>
               </div>
               <button
@@ -91,7 +91,7 @@ export function LoginView({ onSuccess, onOpenStudentStation }: LoginViewProps) {
                 onClick={onOpenStudentStation}
                 className="inline-flex items-center justify-center gap-1.5 rounded-[4px] bg-[#6E0D25] hover:bg-[#53081B] px-3.5 py-2 text-xs font-semibold text-[#FFF9DB] shrink-0 transition cursor-pointer"
               >
-                Go to Student Check-In
+                Go to Smart Tap Station
                 <ArrowRight className="h-3.5 w-3.5" />
               </button>
             </div>
@@ -106,17 +106,18 @@ export function LoginView({ onSuccess, onOpenStudentStation }: LoginViewProps) {
             <form onSubmit={handleSubmit} className="mt-5 space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-[#4A383B] mb-1">
-                  Institutional Email
+                  Username
                 </label>
                 <div className="relative">
-                  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#7A102B]" />
+                  <UserIcon className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#7A102B]" />
                   <input
-                    type="email"
+                    type="text"
                     required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
                     className="w-full rounded-[4px] border border-[#D4C3A3] bg-white pl-9 pr-3 py-2 text-sm text-[#2B1D1E] focus:border-[#6E0D25] focus:outline-none focus:ring-1 focus:ring-[#6E0D25]"
-                    placeholder="name@sscrm.edu.ph"
+                    placeholder="e.g. jr.tulabing or sao.admin"
+                    autoComplete="username"
                   />
                 </div>
               </div>
@@ -163,7 +164,7 @@ export function LoginView({ onSuccess, onOpenStudentStation }: LoginViewProps) {
               <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                 <button
                   type="button"
-                  onClick={() => fillDemo('sao.admin@sscrm.edu.ph', 'SaoAdmin@2026')}
+                  onClick={() => fillDemo('sao.admin', 'SaoAdmin@2026')}
                   className="text-left rounded-[4px] border border-[#E5DAC3] bg-[#FBF7EE] hover:border-[#6E0D25] hover:bg-[#FEF9DC] p-3 transition cursor-pointer"
                 >
                   <div className="flex items-center justify-between">
@@ -173,29 +174,29 @@ export function LoginView({ onSuccess, onOpenStudentStation }: LoginViewProps) {
                     </span>
                   </div>
                   <p className="mt-1 text-[11px] font-mono text-[#6B5B5E] truncate">
-                    sao.admin@sscrm.edu.ph
+                    sao.admin
                   </p>
                 </button>
 
                 <button
                   type="button"
-                  onClick={() => fillDemo('it.dept@sscrm.edu.ph', 'ItDept@2026')}
+                  onClick={() => fillDemo('it.dept', 'ItDept@2026')}
                   className="text-left rounded-[4px] border border-[#E5DAC3] bg-[#FBF7EE] hover:border-[#6E0D25] hover:bg-[#FEF9DC] p-3 transition cursor-pointer"
                 >
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-[#2B1D1E]">IT Department</span>
                     <span className="text-[10px] font-semibold bg-[#F5ECD8] text-[#4A383B] px-1.5 py-0.5 rounded-[2px]">
-                      Registry
+                      Technical
                     </span>
                   </div>
                   <p className="mt-1 text-[11px] font-mono text-[#6B5B5E] truncate">
-                    it.dept@sscrm.edu.ph
+                    it.dept
                   </p>
                 </button>
 
                 <button
                   type="button"
-                  onClick={() => fillDemo('student.demo@sscrm.edu.ph', 'Student@2026')}
+                  onClick={() => fillDemo('jr.tulabing', 'welcome2baste')}
                   className="text-left rounded-[4px] border border-[#E5DAC3] bg-[#FBF7EE] hover:border-[#6E0D25] hover:bg-[#FEF9DC] p-3 transition cursor-pointer"
                 >
                   <div className="flex items-center justify-between">
@@ -205,7 +206,7 @@ export function LoginView({ onSuccess, onOpenStudentStation }: LoginViewProps) {
                     </span>
                   </div>
                   <p className="mt-1 text-[11px] font-mono text-[#6B5B5E] truncate">
-                    student.demo@sscrm.edu.ph
+                    jr.tulabing
                   </p>
                 </button>
               </div>
@@ -221,10 +222,6 @@ export function LoginView({ onSuccess, onOpenStudentStation }: LoginViewProps) {
               <h2 className="mt-2 font-heading text-lg font-bold text-[#2B1D1E]">
                 Student Affairs Office Attendance Suite
               </h2>
-              <p className="mt-2 text-xs leading-relaxed text-[#5C4B4D]">
-                Outlook-inspired Maroon &amp; Cream workspace for contactless RFID check-ins,
-                anti-proxy student photo validation, and categorized post-event reporting.
-              </p>
 
               <div className="mt-6 space-y-3">
                 <button
@@ -235,9 +232,9 @@ export function LoginView({ onSuccess, onOpenStudentStation }: LoginViewProps) {
                   <div className="flex items-start gap-3">
                     <Radio className="h-4 w-4 text-[#FEF08A] shrink-0 mt-0.5" />
                     <div>
-                      <p className="text-xs font-bold">Student RFID Self Check-In</p>
+                      <p className="text-xs font-bold">Smart Tap RFID Station</p>
                       <p className="text-[11px] text-[#F5ECD8]">
-                        Open standalone student terminal (/checkin) — no login required
+                        Open standalone check-in &amp; check-out terminal (/station) — no login required
                       </p>
                     </div>
                   </div>

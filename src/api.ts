@@ -3,6 +3,8 @@ import type {
   AnalyticsResponse,
   AttendanceLog,
   EventRecord,
+  ScanMode,
+  ScanOverrideMode,
   ScanResult,
   Student,
   StudentAttendanceResponse,
@@ -41,6 +43,25 @@ export const api = {
     return request<{ events: EventRecord[] }>('/api/public/events');
   },
 
+  async publicSmartScan(
+    eventId: number,
+    rfidUid: string,
+    overrideMode: ScanOverrideMode = 'auto'
+  ): Promise<ScanResult> {
+    const res = await fetch('/api/public/scan', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        eventId,
+        rfidUid,
+        overrideMode,
+      }),
+    });
+    const data = await res.json();
+    return data as ScanResult;
+  },
+
   async publicStudentCheckin(eventId: number, rfidUid: string): Promise<ScanResult> {
     const res = await fetch('/api/public/checkin', {
       method: 'POST',
@@ -63,10 +84,10 @@ export const api = {
     return data as ScanResult;
   },
 
-  login(email: string, password: string) {
+  login(username: string, password: string) {
     return request<{ user: User; system: AdapterInfo }>('/api/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ username, password }),
     });
   },
 
@@ -100,21 +121,44 @@ export const api = {
     return request<{ ok: boolean }>(`/api/events/${eventId}`, { method: 'DELETE' });
   },
 
+  getKioskState(eventId?: number) {
+    const qs = eventId ? `?eventId=${eventId}` : '';
+    return request<{
+      events: EventRecord[];
+      event: EventRecord | null;
+      autoScanMode: ScanMode;
+      checkoutWindowStart: string | null;
+      totalAttendees: number;
+      activeStudentsTotal: number;
+      recentLogs: AttendanceLog[];
+    }>(`/api/kiosk/state${qs}`);
+  },
+
   getKioskLive(eventId: number) {
     return request<{
       event: EventRecord;
+      autoScanMode?: ScanMode;
+      checkoutWindowStart?: string | null;
       totalAttendees: number;
       activeStudentsTotal: number;
       recentLogs: AttendanceLog[];
     }>(`/api/kiosk/events/${eventId}/live`);
   },
 
-  async scanRfid(eventId: number, rfidUid: string): Promise<ScanResult> {
+  async scanRfid(
+    eventId: number,
+    rfidUid: string,
+    overrideMode: ScanOverrideMode = 'auto'
+  ): Promise<ScanResult> {
     const res = await fetch('/api/kiosk/scan', {
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ event_id: eventId, rfid_uid: rfidUid }),
+      body: JSON.stringify({
+        eventId,
+        rfidUid,
+        overrideMode,
+      }),
     });
     const data = await res.json();
     return data as ScanResult;
@@ -154,12 +198,12 @@ export const api = {
     );
   },
 
-  provisionStudentAccount(studentId: string, email: string, password: string) {
+  provisionStudentAccount(studentId: string, username: string, password: string) {
     return request<{ account: { email: string } }>(
       `/api/students/${encodeURIComponent(studentId)}/account`,
       {
         method: 'PUT',
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ username, email: username, password }),
       }
     );
   },

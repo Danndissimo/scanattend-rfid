@@ -1,7 +1,73 @@
+import { hashPassword } from './security.js';
+
+export const DEFAULT_STUDENT_PASSWORD = 'welcome2baste';
+
+export function buildStudentUsername(fullName) {
+  const raw = String(fullName || '').trim();
+  let lastName = '';
+  let givenRaw = '';
+
+  if (raw.includes(',')) {
+    const [lastPart, ...rest] = raw.split(',');
+    lastName = lastPart.trim();
+    givenRaw = rest.join(' ').trim();
+  } else {
+    const parts = raw.split(/\s+/).filter(Boolean);
+    lastName = parts.length > 1 ? parts[parts.length - 1] : parts[0] || '';
+    givenRaw = parts.length > 1 ? parts.slice(0, -1).join(' ') : parts[0] || '';
+  }
+
+  const givenTokens = givenRaw
+    .split(/\s+/)
+    .map((t) => t.replace(/[^a-zA-Z]/g, ''))
+    .filter(Boolean);
+
+  // Drop trailing single-letter middle initial (e.g. "Jhon Raven M." -> ["Jhon", "Raven"])
+  const givenNames =
+    givenTokens.length > 1 && givenTokens[givenTokens.length - 1].length === 1
+      ? givenTokens.slice(0, -1)
+      : givenTokens;
+
+  let prefix = '';
+  if (givenNames.length >= 2) {
+    prefix = `${givenNames[0][0]}${givenNames[1][0]}`.toLowerCase();
+  } else if (givenNames.length === 1) {
+    prefix = givenNames[0].slice(0, 2).toLowerCase();
+  } else {
+    prefix = 'st';
+  }
+
+  const cleanLast = lastName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'student';
+  return `${prefix}.${cleanLast}`;
+}
+
+export function buildUniqueStudentAccounts(
+  students,
+  takenUsernames = new Set(),
+  passwordHash = hashPassword(DEFAULT_STUDENT_PASSWORD)
+) {
+  const used = new Set(Array.from(takenUsernames, (u) => String(u).toLowerCase()));
+  return students.map((student) => {
+    const base = buildStudentUsername(student.full_name);
+    let candidate = base;
+    let suffix = 2;
+    while (used.has(candidate)) {
+      candidate = `${base}${suffix}`;
+      suffix += 1;
+    }
+    used.add(candidate);
+    return {
+      student_id: student.student_id,
+      email: candidate,
+      password_hash: passwordHash,
+    };
+  });
+}
+
 export const SEED_USERS = [
   {
     user_id: 1,
-    full_name: 'Dr. Elena Mendoza (SAO Director)',
+    full_name: 'SAO Department',
     email: 'sao.admin@sscrm.edu.ph',
     password_hash:
       '19126d63030f7be23721b3a50e1f25bf:39de1f2deab3a5c8f13880ede528b24a0833fd7d1cae3b6b9996f5d92478f45f65d0c580ed9534a31d6bab7e8a95ed725cfbf554d7ce8fff177d72d8c14d544e',
@@ -9,20 +75,11 @@ export const SEED_USERS = [
   },
   {
     user_id: 2,
-    full_name: 'Marco Villanueva (IT Department)',
+    full_name: 'IT Department',
     email: 'it.dept@sscrm.edu.ph',
     password_hash:
       '4aba8d89830b01732376246139d3ed30:d77f472929b0bd3c3f672aa22f39cf420565cc0438046df2a0ac3b02c64208d35e701d058ee8cac1d7c37e500628952e86663b25f97ea26135503c9d5151a829',
     role: 'IT_Department',
-  },
-];
-
-export const SEED_STUDENT_ACCOUNTS = [
-  {
-    student_id: '2023-00103',
-    email: 'student.demo@sscrm.edu.ph',
-    password_hash:
-      '459ad60c6d8aa5b5e0fe627540bcba74:efe7065d688035e3300a7079adb0e77288421fd7017de05d60fe94f5a6500c79abd0dff9fd30038373695c8b7d90f139586dd58b539fb6ac034ab41b1d26d68d',
   },
 ];
 
@@ -55,6 +112,8 @@ export const SEED_STUDENTS = [
   ...s,
   profile_photo_url: `/api/avatars/${s.student_id}`,
 }));
+
+export const SEED_STUDENT_ACCOUNTS = buildUniqueStudentAccounts(SEED_STUDENTS);
 
 export const SEED_EVENTS = [
   {

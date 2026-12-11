@@ -63,6 +63,8 @@ export interface Student {
 
 export type EventType = 'Seminar' | 'Orientation' | 'Cultural' | 'Leadership' | 'Assembly';
 export type EventStatus = 'Upcoming' | 'Ongoing' | 'Completed';
+export type ScanMode = 'checkin' | 'checkout';
+export type ScanOverrideMode = 'auto' | 'checkin' | 'checkout';
 
 export interface EventRecord {
   event_id: number;
@@ -78,6 +80,8 @@ export interface EventRecord {
   created_by: number;
   created_by_name?: string;
   attendee_count: number;
+  autoScanMode?: ScanMode;
+  checkoutWindowStart?: string | null;
 }
 
 export interface AttendanceLog {
@@ -100,11 +104,19 @@ export interface AttendanceLog {
 }
 
 export interface ScanResult {
+  action?: 'CHECKED_IN' | 'CHECKED_OUT';
+  resolvedMode?: ScanMode;
+  record?: {
+    log_id: number | null;
+    time_in: string | null;
+    time_out: string | null;
+  };
   outcome:
     | 'SUCCESS'
     | 'DUPLICATE'
     | 'CHECKOUT_SUCCESS'
     | 'ALREADY_CHECKED_OUT'
+    | 'ALREADY_COMPLETED'
     | 'NOT_CHECKED_IN'
     | 'UNREGISTERED'
     | 'INACTIVE'
@@ -117,10 +129,14 @@ export interface ScanResult {
   log_id?: number;
   time_in?: string;
   time_out?: string;
+  remainingSeconds?: number;
   event_name?: string;
   totalAttendees?: number;
   totalCheckedOut?: number;
-  student?: Pick<Student, 'student_id' | 'full_name' | 'year_level' | 'profile_photo_url'>;
+  student?: Pick<
+    Student,
+    'student_id' | 'full_name' | 'course' | 'year_level' | 'profile_photo_url'
+  >;
 }
 
 export interface AnalyticsSummary {

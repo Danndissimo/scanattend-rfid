@@ -24,18 +24,19 @@ import { StudentAttendanceView } from './components/StudentAttendanceView';
 
 type TabKey = 'kiosk' | 'analytics' | 'events' | 'students';
 
-function isStudentCheckinPath(pathname: string): boolean {
+function isSmartStationPath(pathname: string): boolean {
   const clean = pathname.replace(/\/+$/, '').toLowerCase();
-  return clean === '/checkin' || clean === '/student-checkin';
-}
-
-function isStudentCheckoutPath(pathname: string): boolean {
-  const clean = pathname.replace(/\/+$/, '').toLowerCase();
-  return clean === '/checkout' || clean === '/student-checkout';
+  return (
+    clean === '/station' ||
+    clean === '/checkin' ||
+    clean === '/student-checkin' ||
+    clean === '/checkout' ||
+    clean === '/student-checkout'
+  );
 }
 
 function isPublicStationPath(pathname: string): boolean {
-  return isStudentCheckinPath(pathname) || isStudentCheckoutPath(pathname);
+  return isSmartStationPath(pathname);
 }
 
 function getUserInitials(name: string): string {
@@ -119,25 +120,23 @@ export function App() {
     setEvents([]);
   }
 
-  // Separate Standalone Student RFID Check-In / Check-Out Stations (/checkin, /checkout)
-  if (isStudentCheckinPath(pathname)) {
-    return (
-      <StudentCheckinPage
-        mode="checkin"
-        onSwitchMode={(nextMode) => navigateTo(nextMode === 'checkout' ? '/checkout' : '/checkin')}
-        onNavigateSao={() => navigateTo('/sao')}
-      />
-    );
-  }
+  // Normalize /checkin and /checkout aliases to /station
+  useEffect(() => {
+    const clean = pathname.replace(/\/+$/, '').toLowerCase();
+    if (
+      clean === '/checkin' ||
+      clean === '/student-checkin' ||
+      clean === '/checkout' ||
+      clean === '/student-checkout'
+    ) {
+      window.history.replaceState({}, '', '/station');
+      setPathname('/station');
+    }
+  }, [pathname]);
 
-  if (isStudentCheckoutPath(pathname)) {
-    return (
-      <StudentCheckinPage
-        mode="checkout"
-        onSwitchMode={(nextMode) => navigateTo(nextMode === 'checkout' ? '/checkout' : '/checkin')}
-        onNavigateSao={() => navigateTo('/sao')}
-      />
-    );
+  // Unified Standalone Smart Tap RFID Station (/station, with /checkin & /checkout aliases)
+  if (isSmartStationPath(pathname)) {
+    return <StudentCheckinPage onNavigateSao={() => navigateTo('/sao')} />;
   }
 
   if (!authChecked) {
@@ -151,7 +150,7 @@ export function App() {
   if (!user) {
     return (
       <LoginView
-        onOpenStudentStation={() => navigateTo('/checkin')}
+        onOpenStudentStation={() => navigateTo('/station')}
         onSuccess={(loggedInUser, system) => {
           setUser(loggedInUser);
           setSystemInfo(system);
@@ -204,9 +203,9 @@ export function App() {
     {
       id: 'students',
       label: 'Student & RFID Directory',
-      shortLabel: 'People',
+      shortLabel: 'RFID Dir',
       icon: Users,
-      allowedRoles: ['IT_Department'],
+      allowedRoles: ['SAO_Admin', 'IT_Department'],
     },
   ];
   const navItems = allNavItems.filter((item) => item.allowedRoles.includes(user.role));
@@ -275,13 +274,13 @@ export function App() {
               value={globalSearch}
               onChange={(e) => setGlobalSearch(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && globalSearch.trim() && isItDept) {
+                if (e.key === 'Enter' && globalSearch.trim() && (isItDept || isSaoAdmin)) {
                   setActiveTab('students');
                 }
               }}
               placeholder={
-                isItDept
-                  ? 'Search students or RFID UIDs (Press Enter for People)...'
+                isItDept || isSaoAdmin
+                  ? 'Search students, RFID UIDs, or events (Enter for RFID Dir)...'
                   : 'Search events or checked-in attendees...'
               }
               className="w-full h-8 rounded-[4px] bg-[#FEF5C7] focus:bg-[#FFFDF8] pl-9 pr-8 text-xs font-medium text-[#2B1D1E] placeholder:text-[#6E0D25]/75 focus:outline-none focus:ring-1 focus:ring-[#F2D06B] transition"
@@ -302,24 +301,13 @@ export function App() {
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => navigateTo('/checkin')}
+            onClick={() => navigateTo('/station')}
             className="inline-flex items-center gap-1.5 rounded-[4px] bg-[#FEF5C7] hover:bg-[#FDE68A] px-2.5 py-1 text-[11px] font-bold text-[#6E0D25] transition cursor-pointer"
-            title="Switch to the RFID Check-In Station (/checkin)"
+            title="Open the unified Smart Tap Station (/station)"
           >
             <ExternalLink className="h-3.5 w-3.5" />
-            <span className="hidden xs:inline">Check-In Station</span>
-            <span className="xs:hidden">/checkin</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => navigateTo('/checkout')}
-            className="inline-flex items-center gap-1.5 rounded-[4px] bg-white/15 hover:bg-white/25 px-2.5 py-1 text-[11px] font-bold text-[#FEF5C7] transition cursor-pointer"
-            title="Switch to the RFID Check-Out Station (/checkout)"
-          >
-            <ExternalLink className="h-3.5 w-3.5" />
-            <span className="hidden xs:inline">Check-Out Station</span>
-            <span className="xs:hidden">/checkout</span>
+            <span className="hidden xs:inline">Smart Tap Station</span>
+            <span className="xs:hidden">/station</span>
           </button>
 
           {systemInfo && (
@@ -440,13 +428,13 @@ export function App() {
                 setAnalyticsEventId(eventId);
                 setActiveTab('analytics');
               }}
-              onOpenStudentStation={() => navigateTo('/checkin')}
+              onOpenStudentStation={() => navigateTo('/station')}
               globalSearch={globalSearch}
             />
           )}
 
-          {activeTab === 'students' && isItDept && (
-            <StudentsDirectoryView globalSearch={globalSearch} />
+          {activeTab === 'students' && (isSaoAdmin || isItDept) && (
+            <StudentsDirectoryView globalSearch={globalSearch} userRole={user.role} />
           )}
         </main>
       </div>
